@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: 'lts/*'
           check-latest: true
       - uses: actions/setup-java@v6
         with:
@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: 'lts/*'
           check-latest: true
       - uses: android-actions/setup-android@v4
       - name: Install pinned NDK and native build tools
@@ -81,7 +81,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: 'lts/*'
           check-latest: true
       - name: Fetch pinned upstream releases (no patch port)
         run: bash scripts/fetch-native-sources.sh "$RUNNER_TEMP/upstream-native"
@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: 'lts/*'
           check-latest: true
       - uses: android-actions/setup-android@v4
       - name: Install NDK and cross-build dependencies

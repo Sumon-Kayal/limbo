@@ -25,6 +25,10 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          check-latest: true
       - name: Select host and guest combinations
         id: matrix
         env:
@@ -57,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: 'lts/*'
           check-latest: true
       - uses: actions/setup-java@v6
         with:
