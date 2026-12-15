@@ -1,0 +1,287 @@
+package com.max2idea.android.limbo.files;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.UriPermission;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.system.Os;
+import android.system.OsConstants;
+import android.util.Base64;
+import android.util.Log;
+
+import androidx.annotation.Keep;
+import androidx.documentfile.provider.DocumentFile;
+
+import com.max2idea.android.limbo.main.LimboApplication;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Document-tree adapter for QEMU's existing vvfat shared drive.
+ * Only persisted, user-granted trees are accepted. Native paths are opaque
+ * tokens; they must never be passed to the real host filesystem.
+ */
+@Keep
+public final class SafTreeBridge {
+    private static final String PREFIX = "/limbo-saf-tree/";
+    private static final String TAG = "LimboSafTree";
+
+    private SafTreeBridge() {}
+
+    // Only packaging that has passed the native bridge checks may add this asset.
+    public static boolean isEnabled(Context context) {
+        try (java.io.InputStream in = context.getAssets().open("LIMBO_SAF_TREE_ABI")) {
+            return in.read() == '1' && in.read() == -1;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static String nativePath(String tree) {
+        return PREFIX + Base64.encodeToString(tree.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    public static String takeTree(Context context, Intent data) {
+        if (data == null || data.getData() == null) return null;
+        Uri uri = data.getData();
+        if (!DocumentsContract.isTreeUri(uri)) return null;
+        int required = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        int flags = data.getFlags() & required;
+        if (flags != required) return null;
+        try {
+            context.getContentResolver().takePersistableUriPermission(uri, flags);
+            return canAccess(treeString(uri)) ? treeString(uri) : null;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot persist shared tree permission", e);
+            return null;
+        }
+    }
+
+    private static String treeString(Uri uri) { return uri.toString(); }
+
+    public static boolean canAccess(String tree) {
+        try {
+            DocumentFile root = root(Uri.parse(tree), true);
+            return root.isDirectory() && root.canRead() && root.canWrite();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static Context context() { return LimboApplication.getInstance(); }
+
+    private static final class FsError extends Exception {
+        final int errno;
+        FsError(int errno) { this.errno = errno; }
+    }
+
+    private static DocumentFile root(Uri tree, boolean write) throws FsError {
+        if (!DocumentsContract.isTreeUri(tree)) throw new FsError(OsConstants.EINVAL);
+        boolean granted = false;
+        for (UriPermission permission : context().getContentResolver().getPersistedUriPermissions()) {
+            if (permission.getUri().equals(tree) && permission.isReadPermission()
+                    && (!write || permission.isWritePermission())) {
+                granted = true;
+                break;
+            }
+        }
+        if (!granted) throw new FsError(OsConstants.EACCES);
+        DocumentFile file = DocumentFile.fromTreeUri(context(), tree);
+        if (file == null || !file.isDirectory()) throw new FsError(OsConstants.ENOTDIR);
+        return file;
+    }
+
+    private static final class Path {
+        final Uri tree;
+        final List<String> parts = new ArrayList<>();
+        Path(byte[] bytes) throws FsError {
+            String path = new String(bytes, StandardCharsets.UTF_8);
+            if (!path.startsWith(PREFIX) || path.indexOf('\0') >= 0) {
+                throw new FsError(OsConstants.EINVAL);
+            }
+            String[] segments = path.substring(PREFIX.length()).split("/", -1);
+            try {
+                tree = Uri.parse(new String(Base64.decode(segments[0], Base64.URL_SAFE),
+                        StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException e) {
+                throw new FsError(OsConstants.EINVAL);
+            }
+            for (int i = 1; i < segments.length; i++) {
+                String segment = segments[i];
+                if (segment.isEmpty() || segment.equals(".")) continue;
+                if (segment.equals("..")) {
+                    if (!parts.isEmpty()) parts.remove(parts.size() - 1);
+                } else {
+                    parts.add(segment);
+                }
+            }
+        }
+        String leaf() throws FsError {
+            if (parts.isEmpty()) throw new FsError(OsConstants.EACCES);
+            return parts.get(parts.size() - 1);
+        }
+        DocumentFile resolve(boolean write, int count) throws FsError {
+            DocumentFile doc = root(tree, write);
+            for (int i = 0; i < count; i++) {
+                doc = child(doc, parts.get(i));
+                if (doc == null) throw new FsError(OsConstants.ENOENT);
+            }
+            return doc;
+        }
+        DocumentFile file(boolean write) throws FsError { return resolve(write, parts.size()); }
+        DocumentFile parent(boolean write) throws FsError {
+            leaf();
+            return resolve(write, parts.size() - 1);
+        }
+    }
+
+    private static DocumentFile child(DocumentFile parent, String name) throws FsError {
+        if (!parent.isDirectory()) throw new FsError(OsConstants.ENOTDIR);
+        DocumentFile found = null;
+        for (DocumentFile doc : parent.listFiles()) {
+            if (name.equals(doc.getName())) {
+                if (found != null) throw new FsError(OsConstants.EIO);
+                found = doc;
+            }
+        }
+        return found;
+    }
+
+    private static int errno(Exception e) {
+        if (e instanceof FsError) return ((FsError) e).errno;
+        if (e instanceof android.system.ErrnoException) return ((android.system.ErrnoException) e).errno;
+        if (e instanceof SecurityException) return OsConstants.EACCES;
+        if (e instanceof java.io.FileNotFoundException) return OsConstants.ENOENT;
+        Log.w(TAG, "Document operation failed", e);
+        return OsConstants.EIO;
+    }
+
+    public static byte[][] list(byte[] path) {
+        try {
+            DocumentFile dir = new Path(path).file(false);
+            if (!dir.isDirectory() || !dir.canRead()) return null;
+            List<byte[]> names = new ArrayList<>();
+            names.add(new byte[]{'.'});
+            names.add(new byte[]{'.', '.'});
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (DocumentFile doc : dir.listFiles()) {
+                String name = doc.getName();
+                if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
+                        || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0 || !seen.add(name)) {
+                    return null;
+                }
+                names.add(name.getBytes(StandardCharsets.UTF_8));
+            }
+            return names.toArray(new byte[0][]);
+        } catch (Exception e) {
+            errno(e);
+            return null;
+        }
+    }
+
+    // [status, directory, read, write, byte length, mtime seconds]
+    public static long[] stat(byte[] path) {
+        try {
+            DocumentFile doc = new Path(path).file(false);
+            if (!doc.exists()) throw new FsError(OsConstants.ENOENT);
+            if (!doc.isDirectory() && !doc.isFile()) throw new FsError(OsConstants.EOPNOTSUPP);
+            return new long[]{0, doc.isDirectory() ? 1 : 0,
+                    doc.canRead() ? 1 : 0, doc.canWrite() ? 1 : 0,
+                    doc.length(), doc.lastModified() / 1000};
+        } catch (Exception e) {
+            return new long[]{-errno(e)};
+        }
+    }
+
+    public static int open(byte[] path, int flags) {
+        try {
+            Path p = new Path(path);
+            int access = flags & OsConstants.O_ACCMODE;
+            boolean write = access != OsConstants.O_RDONLY;
+            boolean create = (flags & OsConstants.O_CREAT) != 0;
+            DocumentFile parent = p.parent(write || create);
+            DocumentFile doc = child(parent, p.leaf());
+            if (doc == null) {
+                if (!create || !write) throw new FsError(OsConstants.ENOENT);
+                doc = parent.createFile("application/octet-stream", p.leaf());
+                if (doc == null) throw new FsError(OsConstants.EIO);
+                if (!p.leaf().equals(doc.getName())) {
+                    doc.delete();
+                    throw new FsError(OsConstants.EINVAL);
+                }
+            } else if (create && (flags & OsConstants.O_EXCL) != 0) {
+                throw new FsError(OsConstants.EEXIST);
+            }
+            if (!doc.isFile()) throw new FsError(OsConstants.EISDIR);
+            try (ParcelFileDescriptor fd = context().getContentResolver().openFileDescriptor(
+                    doc.getUri(), write ? "rw" : "r")) {
+                if (fd == null) throw new FsError(OsConstants.EIO);
+                // Reject pipes or streamed documents: vvfat requires random access.
+                Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET);
+                if (write && (flags & OsConstants.O_TRUNC) != 0) {
+                    Os.ftruncate(fd.getFileDescriptor(), 0);
+                }
+                if (write && (flags & OsConstants.O_APPEND) != 0) {
+                    int previous = Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_GETFL, 0);
+                    Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_SETFL, previous | OsConstants.O_APPEND);
+                }
+                return fd.detachFd();
+            }
+        } catch (Exception e) {
+            return -errno(e);
+        }
+    }
+
+    public static int mkdir(byte[] path) {
+        try {
+            Path p = new Path(path);
+            DocumentFile parent = p.parent(true);
+            if (child(parent, p.leaf()) != null) throw new FsError(OsConstants.EEXIST);
+            DocumentFile doc = parent.createDirectory(p.leaf());
+            if (doc == null) throw new FsError(OsConstants.EIO);
+            if (!p.leaf().equals(doc.getName())) {
+                doc.delete();
+                throw new FsError(OsConstants.EINVAL);
+            }
+            return 0;
+        } catch (Exception e) { return -errno(e); }
+    }
+
+    public static int remove(byte[] path, boolean directory) {
+        try {
+            Path p = new Path(path);
+            p.leaf(); // never remove the selected root
+            DocumentFile doc = p.file(true);
+            if (directory != doc.isDirectory()) {
+                throw new FsError(directory ? OsConstants.ENOTDIR : OsConstants.EISDIR);
+            }
+            if (directory && doc.listFiles().length != 0) throw new FsError(OsConstants.ENOTEMPTY);
+            if (!doc.delete()) throw new FsError(OsConstants.EACCES);
+            return 0;
+        } catch (Exception e) { return -errno(e); }
+    }
+
+    public static int rename(byte[] from, byte[] to) {
+        try {
+            Path src = new Path(from), dst = new Path(to);
+            DocumentFile sp = src.parent(true), dp = dst.parent(true);
+            // Do not emulate atomic replacement by deleting the destination.
+            if (!src.tree.equals(dst.tree) || !sp.getUri().equals(dp.getUri())) {
+                throw new FsError(OsConstants.EXDEV);
+            }
+            DocumentFile doc = src.file(true);
+            if (src.leaf().equals(dst.leaf())) return 0;
+            if (child(dp, dst.leaf()) != null) throw new FsError(OsConstants.EEXIST);
+            if (!doc.renameTo(dst.leaf()) || !dst.leaf().equals(doc.getName())) {
+                throw new FsError(OsConstants.EIO);
+            }
+            return 0;
+        } catch (Exception e) { return -errno(e); }
+    }
+}
