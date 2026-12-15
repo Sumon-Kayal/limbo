@@ -1,0 +1,64 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -1371,7 +1371,11 @@
+-rt = not_found
+-if host_os != 'windows'
+-  have_shm_open = cc.has_function('shm_open')
+-  if not have_shm_open
+-    rt = cc.find_library('rt', required: true)
+-  endif
+-endif
++rt = not_found
++if cc.get_define('__ANDROID__') != ''
++  # Bionic has no librt or POSIX named shared memory. The Android
++  # qemu_shm_alloc implementation below uses QEMU's memfd helper.
++  rt = declare_dependency()
++elif host_os != 'windows'
++  have_shm_open = cc.has_function('shm_open')
++  if not have_shm_open
++    rt = cc.find_library('rt', required: true)
++  endif
++endif
+diff --git a/util/oslib-posix.c b/util/oslib-posix.c
+--- a/util/oslib-posix.c
++++ b/util/oslib-posix.c
+@@ -62,1 +62,4 @@
+-#include "qemu/mmap-alloc.h"
++#include "qemu/mmap-alloc.h"
++#ifdef __ANDROID__
++#include "qemu/memfd.h"
++#endif
+@@ -985,3 +988,9 @@
+-int qemu_shm_alloc(size_t size, Error **errp)
+-{
+-    g_autoptr(GString) shm_name = g_string_new(NULL);
++int qemu_shm_alloc(size_t size, Error **errp)
++{
++#ifdef __ANDROID__
++    /* The backend only needs an anonymous, shareable file descriptor.
++     * Bionic lacks shm_open; QEMU's Linux helper also handles kernels
++     * without memfd by reporting the actual allocation error. */
++    return qemu_memfd_create("qemu-shm", size, false, 0, 0, errp);
++#else
++    g_autoptr(GString) shm_name = g_string_new(NULL);
+@@ -1027,9 +1036,10 @@
+-    if (ftruncate(fd, size) == -1) {
+-        error_setg_errno(errp, errno,
+-                         "failed to resize POSIX shared memory to %zu", size);
+-        close(fd);
+-        return -1;
+-    }
+-
+-    return fd;
+-}
++    if (ftruncate(fd, size) == -1) {
++        error_setg_errno(errp, errno,
++                         "failed to resize POSIX shared memory to %zu", size);
++        close(fd);
++        return -1;
++    }
++
++    return fd;
++#endif
++}

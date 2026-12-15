@@ -28,6 +28,16 @@ fi
 bash "$root/scripts/fetch-native-sources.sh" "$work/upstream"
 sdl="$work/upstream/SDL2-$(version sdl2)"
 qemu="$work/upstream/qemu-$(version qemu)"
+# Apply the minimal Android build compatibility fix to the pinned release.
+android_patch="$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-android-shm.patch"
+if patch --batch --forward --fuzz=0 --dry-run -d "$qemu" -p1 < "$android_patch"; then
+  patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$android_patch"
+elif patch --batch --reverse --fuzz=0 --dry-run -d "$qemu" -p1 < "$android_patch"; then
+  echo "Android shared-memory patch already applied"
+else
+  echo "QEMU Android patch does not match pinned sources" >&2
+  exit 1
+fi
 # SDL2 still expects the NDK's historic cpufeatures source. Keep the compiler
 # on r30; use a separate, explicit compatibility source directory if needed.
 cpufeatures="${ANDROID_CPUFEATURES_DIR:-$ndk/sources/android/cpufeatures}"

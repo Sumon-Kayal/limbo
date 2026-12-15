@@ -54,3 +54,7 @@ GitHub manual dispatch and workflow-run triggers require the workflow to exist o
 ### Node.js policy
 
 Install Node.js only in jobs that actually execute Node.js, npm or other Node-based project tooling. When required, use `actions/setup-node@v7` with `node-version: 'lts/*'` and `check-latest: true`. The current Java/native/Python workflows do not need a separate Node installation. JavaScript actions use their upstream-declared internal runner runtime, independent of setup-node.
+
+### CI regression fixes
+
+Test CI #8 failed resolving AGP from Maven Central (HTTP 429), rather than a Java compiler diagnostic. The root buildscript now exclusively resolves `com.android.tools` and its subgroups from Google Maven. The independent QEMU cross-build failed because Bionic lacks `shm_open` and the separate `librt` library. The pinned Android-only compatibility patch keeps the normal POSIX code on other systems, supplies an empty dependency for Android's unnecessary librt link, and allocates anonymous shared-memory file descriptors using QEMU's existing memfd helper. Unsupported kernels report allocation errors instead of pretending shared memory exists. The patch applies only to the independent cross-build; successful native compilation and JNI integration still require validation.
