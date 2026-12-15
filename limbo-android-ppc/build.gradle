@@ -2,30 +2,32 @@ apply plugin: 'com.android.application'
 
 android {
     namespace 'com.limbo.emu.main.ppc'
-    ndkVersion '28.2.13676358'
+    ndkVersion '30.0.16248370'
+    buildToolsVersion '37.0.0'
+    buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    compileSdk 36
+    compileSdk 37
 
 
     defaultConfig {
         versionCode 60001
         versionName '6.0.1-ppc'
         applicationId "com.limbo.emu.main.ppc"
-        minSdkVersion 28
-        targetSdkVersion 36
+        minSdk 28
+        targetSdk 37
         ndk { abiFilters "armeabi-v7a","arm64-v8a", "x86", "x86_64" }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.txt'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.txt'
         }
     }
-    lintOptions {
+    lint {
         abortOnError false
         disable 'MissingTranslation'
     }
@@ -39,7 +41,7 @@ android {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
 
-    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.appcompat:appcompat:1.8.0'
 
     implementation project(':limbo-android-lib')
 }

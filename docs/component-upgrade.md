@@ -1,32 +1,36 @@
-# Component modernization
+# Latest stable component upgrade
 
-## Android build migration
+Version-first update, 2026-12-15. No new user-facing features or UI/architecture changes.
 
-AGP 8.13.2, Gradle 8.13, JDK 17, compile/target API 36, min API 28 and NDK r28c are selected across all five Gradle modules. Existing host ABIs, guest architectures, application IDs and app version are preserved. AndroidX dependencies are updated and JCenter is replaced by Maven Central. Legacy AndroidX support modules remain at their last published versions. The existing wrapper scripts/JAR are retained pending regeneration using Gradle 8.13.
+| Component | Version |
+| --- | --- |
+| Android Gradle Plugin | 9.5.3 |
+| Gradle | 9.9.4 |
+| JDK (CI runtime) | 25 LTS |
+| Java source / bytecode | 17 |
+| Compile and target SDK | 37 |
+| Minimum SDK | 28 |
+| Android SDK Build Tools | 37.0.0 |
+| NDK | r30 (30.0.16248370) |
+| AppCompat | 1.8.0 |
+| Material Components (Views) | 1.14.0 |
+| ConstraintLayout | 2.2.2 |
+| RecyclerView | 1.4.0 |
+| Preference | 1.2.1 |
+| Lifecycle | 2.11.1 |
+| AndroidX Multidex | 2.0.1 |
+| AndroidX legacy support | 1.0.0 |
+| QEMU | 11.1.4 |
+| SDL2 | 2.32.10 |
+| GLib | 2.90.2 |
+| libffi | 3.8.1 |
+| Pixman | 0.46.4 |
+| PCRE2 | 10.50 |
 
-## Native upgrade targets — not yet buildable
+The SDL2 version is the latest verified release of the original SDL2 library; SDL3 is a different API and is not substituted. Existing app IDs, Java bytecode level, host and guest architectures and app release version are retained. JDK 25 is the newer LTS runtime; AGP documents JDK 17 as its minimum. The Gradle/AGP combination still requires CI validation.
 
-See `native-modernization.properties`. The original QEMU 5.1.0 / 2.9.1 patches, SDL2 2.0.8 glue and GLib 2.56.1 Autotools build are version-specific. Do not substitute modern tarballs into the original build and label the result as upgraded. Port GLib and Pixman to Meson, update SDL Java/JNI glue together, port QEMU JNI and configure/build patches to the Meson/Ninja build, update NDK toolchain paths and remove obsolete GCC assumptions. Then rebuild all native libraries with 16 KiB page compatibility and validate each guest/host combination. Until then the legacy native Makefile defaults remain unchanged and the modern targets are not runtime versions.
+Run `bash scripts/fetch-native-sources.sh` to retrieve and unpack the selected upstream releases. The existing isolated native-dependency cross-build also uses the new pins. The native Makefile now selects QEMU 11.1.4 and NDK r30 by default, but the old QEMU configuration explicitly rejects unsupported versions; it must not fall back silently to QEMU 5.1.0. No new native binaries are packaged. Previous experimental port work is preserved in Git history and removed from the active version-first diff. Original upstream Limbo patches are retained unmodified.
 
-## Remaining validation
+This change is deliberately version-first, not a completed port. Native compilation, integration, Android API 37 compatibility, source checksums, Gradle wrapper regeneration and device validation remain pending. Do not release an APK as upgraded until all checks pass.
 
-- Run Gradle configuration, Java compilation and lint on JDK 17.
-- The existing SAF picker is preferred for non-shared-folder selections on Android 11+, and the foreground service now declares its required type and immutable notification PendingIntent. Raw shared-folder access, legacy path migration, edge-to-edge insets and runtime behavior still require validation or compatibility work before declaring API 36 support.
-- Regenerate the Gradle wrapper and verify its distribution checksum.
-- Build and boot each guest; verify JNI loading, SDL lifecycle, storage, audio, networking, 4/16 KiB page sizes and VM configuration migration.
-
-No build or device validation is claimed by this change.
-
-Scope: component versions and mandatory compatibility changes only. No feature additions, UI redesign, package changes, guest or host architecture changes, or unrelated refactoring.
-
-## Native dependency cross-compilation
-
-`bash scripts/build-native-dependencies.sh <abi>` cross-compiles libffi, PCRE2 (required by modern GLib), Pixman and GLib against NDK r28c/API 28 in an isolated prefix. The Android component workflow checks all four existing host ABIs and links a native probe against the upgraded libraries. This is a dependency migration build path, not an integrated emulator build. The QEMU and SDL Limbo-specific patches, JNI and native packaging remain to be ported; the legacy Makefile build continues to use its original native source versions. No runtime feature is added or removed. Source checksum pinning and CI/device validation remain outstanding.
-
-## First QEMU/SDL patch port
-
-Version-specific patches now contain the source-level migration of the Limbo entry point, QEMU shared-library Meson target, display refresh, VGA redraw, SDL renderer and resolution callbacks, VNC refresh and keyboard behavior, audio defaults and SDL mouse/AAudio hooks. The JNI loader prefers the version-safe `limbo_qemu_run` entry point and retains its legacy fallback. CI checks exact upstream patch application. Remaining blockers: full QEMU configure and link integration including Android filesystem symbol redirection, breakpoint invalidation hook, exported reset/shutdown symbols, updated SDL Java/JNI bridge and native library packaging. The patch check is not a compile or runtime test; legacy native build remains active until those blockers are resolved. No new user-facing functionality.
-
-## Additional compatibility port
-
-The QEMU patch now includes the existing SAF link-boundary wrappers and a stable reset/shutdown entry point using current QEMU enum values. The SDL audio manager now supports the SDL 2.32.10 JNI audio signatures while retaining the old overloads and Limbo's public audio state and startup delay. Full SDLActivity/SDLSurface JNI migration remains pending (native method signatures and required callbacks), as does full cross-linking and APK packaging. Do not enable the new native binaries yet.
+Sources: https://www.qemu.org/download/ ; https://www.libsdl.org/release/ ; https://download.gnome.org/sources/glib/2.90/ ; https://github.com/libffi/libffi/releases ; https://www.cairographics.org/releases/ ; https://github.com/PCRE2Project/pcre2/releases ; https://developer.android.com/ndk/downloads ; https://developer.android.com/build/releases/agp-9-5-0-release-notes ; https://docs.gradle.org/current/release-notes.html ; https://developer.android.com/jetpack/androidx/versions ; https://github.com/material-components/material-components-android/releases.

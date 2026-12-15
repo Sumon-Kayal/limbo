@@ -219,15 +219,6 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 	setup_jni(env, thiz, storage_dir, base_dir);
     set_qemu_var(env, thiz, "limbo_sdl_scale_hint", sdl_scale_hint);
 
-	/* Modern QEMU owns the exact init/loop/cleanup signatures behind this ABI. */
-    typedef int (*limbo_run_t)(int argc, char **argv);
-    dlerror();
-    limbo_run_t limbo_run = (limbo_run_t)dlsym(handle, "limbo_qemu_run");
-    if (limbo_run != NULL && dlerror() == NULL) {
-        limbo_run(argc, argv);
-        goto vm_finished;
-    }
-
 	typedef void (*main_t)(int argc, char **argv, char **envp);
     typedef void (*qemu_main_loop_t)();
 	typedef void (*qemu_cleanup_t)();
@@ -273,7 +264,6 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         qemu_cleanup();
 	}
 
-vm_finished:
 	sprintf(res_msg, "Closing lib: %s", lib_path_str);
 	LOGV("%s", res_msg);
 	dlclose(handle);
@@ -293,16 +283,6 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_stop(
 	char res_msg[MSG_BUFSIZE + 1] = { 0 };
 
 	int restart_int = jint_restart;
-
-    if (handle != NULL) {
-        typedef void (*limbo_stop_t)(int restart);
-        dlerror();
-        limbo_stop_t limbo_stop = (limbo_stop_t)dlsym(handle, "limbo_qemu_request_stop");
-        if (limbo_stop != NULL && dlerror() == NULL) {
-            limbo_stop(restart_int);
-            return (*env)->NewStringUTF(env, restart_int ? "VM Restart Request" : "VM Shutdown Request");
-        }
-    }
 
     if(restart_int) {
         typedef void (*reset_vm_t)(int);
