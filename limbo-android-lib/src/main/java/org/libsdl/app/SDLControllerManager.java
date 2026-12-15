@@ -17,8 +17,8 @@ public class SDLControllerManager
     public static native int nativeSetupJNI();
 
     public static native int nativeAddJoystick(int device_id, String name, String desc,
-                                               int is_accelerometer, int nbuttons,
-                                               int naxes, int nhats, int nballs);
+                                               int vendor, int product, boolean accelerometer,
+                                               int buttonMask, int axes, int axisMask, int hats, int balls);
     public static native int nativeRemoveJoystick(int device_id);
     public static native int nativeAddHaptic(int device_id, String name);
     public static native int nativeRemoveHaptic(int device_id);
@@ -76,6 +76,12 @@ public class SDLControllerManager
      */
     public static void hapticRun(int device_id, int length) {
         mHapticHandler.run(device_id, length);
+    }
+    public static void hapticRun(int device_id, float intensity, int length) {
+        mHapticHandler.run(device_id, length);
+    }
+    public static void hapticStop(int device_id) {
+        mHapticHandler.stop(device_id);
     }
 
     // Check if a given device is considered a possible SDL joystick
@@ -187,8 +193,9 @@ class SDLJoystickHandler_API12 extends SDLJoystickHandler {
                     }
 
                     mJoysticks.add(joystick);
-                    SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc, 0, -1,
-                            joystick.axes.size(), joystick.hats.size()/2, 0);
+                    SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
+                            joystickDevice.getVendorId(), joystickDevice.getProductId(), false, -1,
+                            joystick.axes.size(), -1, joystick.hats.size()/2, 0);
                 }
             }
         }
@@ -295,6 +302,11 @@ class SDLHapticHandler {
         if (haptic != null) {
             haptic.vib.vibrate (length);
         }
+    }
+
+    public void stop(int deviceId) {
+        SDLHaptic haptic = getHaptic(deviceId);
+        if (haptic != null) haptic.vib.cancel();
     }
 
     public void pollHapticDevices() {
