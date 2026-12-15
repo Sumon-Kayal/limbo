@@ -67,7 +67,7 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
     --disable-gtk --disable-opengl --disable-curses --disable-spice \
     --disable-kvm --enable-tcg --enable-sdl --enable-vnc \
     --enable-slirp --enable-fdt=internal --audio-drv-list=sdl \
-    --disable-vnc-jpeg --disable-vnc-png --disable-vnc-sasl \
+    --disable-vnc-jpeg --disable-png --disable-vnc-sasl \
     --disable-linux-aio --disable-linux-io-uring --disable-seccomp \
     --disable-vhost-net --disable-vhost-user --disable-virtfs \
     --disable-gnutls --disable-nettle --disable-capstone \
