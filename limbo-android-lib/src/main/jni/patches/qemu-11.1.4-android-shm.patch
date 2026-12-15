@@ -45,8 +45,8 @@ diff --git a/util/oslib-posix.c b/util/oslib-posix.c
 +     * file-backed RAM path requires a sized, seekable descriptor. */
 +    fd = ASharedMemory_create("qemu-shm", size);
 +    if (fd >= 0) {
-+        if (ASharedMemory_getSize(fd) == size &&
-+            lseek(fd, 0, SEEK_END) >= 0 &&
++        if (ASharedMemory_getSize(fd) >= size &&
++            lseek(fd, 0, SEEK_END) >= (off_t)size &&
 +            fcntl(fd, F_SETFD, FD_CLOEXEC) == 0) {
 +            error_free(memfd_err);
 +            return fd;

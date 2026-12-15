@@ -72,3 +72,7 @@ The Android compile check now targets both the standalone emulator and a positio
 ### SAF tree bridge stage
 
 The new SafTreeBridge Java adapter and Android-only vvfat shim support persisted document trees, local paths, directory listing, metadata, seekable file descriptors, creation, empty-directory removal, file removal and same-directory non-overwriting rename. Unsupported providers/operations fail rather than accessing arbitrary host paths. The picker is gated by the `LIMBO_SAF_TREE_ABI` asset (exact content `1`); this is intentionally not emitted until complete native integration and runtime checks succeed. Cross-directory rename, atomic replacement, nonseekable providers, and full provider conformance remain unsupported or unverified. Existing app-specific shared folders remain available as fallback. No upgraded APK is claimed.
+
+### Validation sequence
+
+The shared engine ABI test confirms ET_DYN and run/stop/SAF exports. The native engine workflow remains a compilation test: it does not replace Limbo's original SDL, disk-file and compatibility library packaging. A verified build must include all real native libraries and firmware, resolve DT_NEEDED dependencies, preserve SDL input/audio and QMP operations, and pass on-device start/stop/restart and shared-folder round-trip tests. Until then no SAF ABI marker or upgraded APK should be published. The source fetcher pins versions but upstream SHA-256 lock verification is still outstanding.

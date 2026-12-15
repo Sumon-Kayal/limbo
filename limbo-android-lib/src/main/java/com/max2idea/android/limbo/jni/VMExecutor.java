@@ -544,7 +544,7 @@ private String getQemuLibrary() {
         addHardDisk(paramsList, getDriveFilePath(getMachine().getHddImagePath()),
                 3, getMachine().getHddInterface());
         String shared = getMachine().getSharedFolderPath();
-        if (shared != null && shared.startsWith("content://")) {
+        if (Config.enableSharedFolder && shared != null && shared.startsWith("content://")) {
             if (!SafTreeBridge.isEnabled(LimboApplication.getInstance())
                     || !SafTreeBridge.canAccess(shared)) {
                 throw new IllegalStateException("Shared document tree is not available; reselect it");

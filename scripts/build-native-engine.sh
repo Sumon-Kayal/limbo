@@ -130,4 +130,5 @@ for target in ${targets//,/ }; do
     "$toolchain/bin/llvm-nm" -D --defined-only "$engine" | awk -v name="$symbol" '$NF == name {found=1} END {exit !found}'
   done
 done
+bash "$root/scripts/verify-modern-engine.sh" "$work/qemu-build" "$targets"
 echo "Standalone and shared engine compile checks only; complete JNI integration and APK packaging remain separate."
