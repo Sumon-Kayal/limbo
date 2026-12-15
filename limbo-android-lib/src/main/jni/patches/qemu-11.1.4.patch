@@ -264,3 +264,84 @@ diff --git a/audio/audio.c b/audio/audio.c
      }
      if (!pdo->has_channels) {
          pdo->has_channels = true;
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -4403,13 +4403,14 @@
+     lib_deps += dep.partial_dependency(compile_args: true, includes: true)
+   endforeach
+ 
+-  lib = static_library('qemu-' + target,
+-                 sources: arch_srcs + genh,
+-                 dependencies: lib_deps,
+-                 objects: objects,
+-                 include_directories: target_inc,
+-                 c_args: c_args,
+-                 build_by_default: false)
++  lib = static_library('qemu-' + target,
++                 sources: arch_srcs + genh,
++                 dependencies: lib_deps,
++                 objects: objects,
++                 include_directories: target_inc,
++                 c_args: c_args,
++                 pic: cc.get_define('__ANDROID__') != '' ? true : get_option('b_staticpic'),
++                 build_by_default: false)
+ 
+   if target.endswith('-softmmu')
+     execs = [{
+@@ -4449,14 +4450,25 @@
+       exe_name += '-unsigned'
+     endif
+ 
+-    emulator = executable(exe_name, exe['sources'],
+-               install: true,
+-               c_args: c_args,
+-               dependencies: arch_deps + exe['dependencies'],
+-               objects: lib.extract_all_objects(recursive: true),
+-               link_depends: [block_syms, qemu_syms],
+-               link_args: link_args,
+-               win_subsystem: exe['win_subsystem'])
++    if target.endswith('-softmmu') and cc.get_define('__ANDROID__') != ''
++      emulator = shared_library(exe_name, exe['sources'],
++                 install: true,
++                 c_args: c_args + ['-D__LIMBO__'],
++                 dependencies: arch_deps + exe['dependencies'],
++                 objects: lib.extract_all_objects(recursive: true),
++                 link_depends: [block_syms, qemu_syms],
++                 link_args: link_args + ['-Wl,-z,max-page-size=16384'],
++                 gnu_symbol_visibility: 'default')
++    else
++      emulator = executable(exe_name, exe['sources'],
++                 install: true,
++                 c_args: c_args,
++                 dependencies: arch_deps + exe['dependencies'],
++                 objects: lib.extract_all_objects(recursive: true),
++                 link_depends: [block_syms, qemu_syms],
++                 link_args: link_args,
++                 win_subsystem: exe['win_subsystem'])
++    endif
+ 
+     if host_os == 'darwin'
+       icon = 'pc-bios/qemu.rsrc'
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -121,10 +121,14 @@
+                                       SDL_TEXTUREACCESS_STREAMING,
+                                       surface_width(new_surface),
+                                       surface_height(new_surface));
+-    sdl2_2d_redraw(scon);
+-}
+-
+-void sdl2_2d_refresh(DisplayChangeListener *dcl)
++    sdl2_2d_redraw(scon);
++#ifdef __LIMBO__
++    extern void Android_JNI_SetVMResolution(int width, int height);
++    Android_JNI_SetVMResolution(surface_width(new_surface), surface_height(new_surface));
++#endif
++}
++
++void sdl2_2d_refresh(DisplayChangeListener *dcl)
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 
