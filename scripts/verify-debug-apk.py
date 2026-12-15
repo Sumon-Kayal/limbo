@@ -20,8 +20,9 @@ with zipfile.ZipFile(apk) as archive:
     names = set(archive.namelist())
     prefix = f"lib/{abi}/"
     missing = [prefix + name for name in required if prefix + name not in names]
-    if not any(prefix + f"libqemu-system-{name}.so" in names for name in guests[guest]):
-        missing.append(prefix + "libqemu-system-{guest}.so")
+    missing.extend(prefix + f"libqemu-system-{name}.so"
+                   for name in guests[guest]
+                   if prefix + f"libqemu-system-{name}.so" not in names)
     foreign = sorted({p.split("/")[1] for p in names
                       if re.match(r"lib/[^/]+/[^/]+\.so$", p)
                       and not p.startswith(prefix)})

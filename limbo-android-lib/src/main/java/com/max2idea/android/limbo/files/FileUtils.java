@@ -190,8 +190,8 @@ public class FileUtils {
                 return false;
         } else {
             File file = new File(path);
-            file.setWritable(true);
-            return file.exists();
+            return file.isFile() && file.canRead()
+                    && (path.toLowerCase(java.util.Locale.ROOT).endsWith(".iso") || file.canWrite());
         }
         return true;
     }
@@ -534,7 +534,7 @@ public class FileUtils {
 
 
     public static String getFileUriFromIntent(Activity activity, Intent data, boolean write) {
-        if (data == null)
+        if (data == null || data.getData() == null)
             return null;
 
         Uri uri = data.getData();
@@ -595,7 +595,7 @@ public class FileUtils {
                     Uri exportDirUri = Uri.parse(logFileDestDir);
                     Uri fileCreatedUri = FileUtils.saveLogFileSDCard(activity,
                             exportDirUri);
-                    displayName = FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
+                    displayName = fileCreatedUri == null ? null : FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
                 } else {
                     String filePath = FileUtils.saveLogFileLegacy(activity, logFileDestDir);
                     displayName = filePath;

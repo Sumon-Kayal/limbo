@@ -5,18 +5,18 @@
 # Last version with gcc support is 14b 
 #NDK_ROOT = /home/dev/tools/ndk/android-ndk-r14b
 #USE_GCC?=true
-# Or use r23 with clang 
-NDK_ROOT ?= $(ANDROID_HOME)/ndk/30.0.16248370
+# Legacy Makefile only; the modern build takes its NDK from native-modernization.properties.
+NDK_ROOT ?= $(ANDROID_HOME)/ndk/23.1.7779620
 USE_GCC?=false
 
 ### the ndk api should be the same as the minSdkVersion in your AndroidManifest.xml 
-NDK_PLATFORM_API=28
+NDK_PLATFORM_API=21
 
 # Set to true if you use platform-21 or above
 USE_NDK_PLATFORM21 ?= true
 
 # Set to true if you use platform-26 or above
-USE_NDK_PLATFORM26 ?= true
+USE_NDK_PLATFORM26 ?= false
 
 # Optimization, generally it is better set to false when debugging
 USE_OPTIMIZATION ?= true
@@ -48,8 +48,8 @@ BUILD_HOST?=arm64-v8a
 BUILD_GUEST?=x86_64-softmmu
 
 # QEMU Version
-# Latest upstream target; legacy Makefiles reject it until migrated.
-USE_QEMU_VERSION ?= 11.1.4
+# Legacy source tree only (2.9.1 or 5.1.0). Modern versions use make modern-check.
+USE_QEMU_VERSION ?= 5.1.0
 
 # If you want to use SDL interface
 USE_SDL ?= true

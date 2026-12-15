@@ -132,7 +132,15 @@ export
 
 .PHONY: limbo clean distclean clean-ndk createdirs clean-ffi clean-glib clean-qemu clean-pixman
 
-default: limbo
+.PHONY: modern-check
+
+# Modern source build is an independent check, not a JNI-packaged emulator.
+# Keep the legacy build explicit so it cannot be mistaken for the upgraded app.
+default: modern-check
+
+modern-check:
+	@ndk="${ANDROID_NDK_HOME:-$(ANDROID_HOME)/ndk/$(sed -n 's/^ndk=//p' ../../../../native-modernization.properties)}"; \
+	ANDROID_NDK_HOME="$ndk" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
 	
 createdirs:
 	$(CREATE_OBJDIR)
@@ -283,6 +291,7 @@ install:
 	$(COPY_ASSETS_SPARC)
 
 limbo:
+	@echo "Legacy QEMU $(USE_QEMU_VERSION) build only; not the upgraded emulator. Use make modern-check for the pinned modern build."
 	make ndk
 	make config-deps
 	make deps

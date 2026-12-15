@@ -89,6 +89,7 @@ public class LimboFileManager extends ListActivity {
     };
     private ArrayList<File> items = null;
     private File currdir = new File(Environment.getExternalStorageDirectory().getAbsolutePath());
+    private File sharedRoot;
     private File file;
     private TextView currentDir;
     private Button select;
@@ -99,6 +100,18 @@ public class LimboFileManager extends ListActivity {
     public static void browse(Activity activity, FileType fileType, int requestCode) {
 
         String lastDir = getLastDir(activity, fileType);
+
+        if (fileType == FileType.SHARED_DIR
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            File root = activity.getExternalFilesDir("shared");
+            if (root == null || (!root.isDirectory() && !root.mkdirs())) {
+                ToastUtils.toastShort(activity, activity.getString(R.string.AccessDeniedCannotRetrieveDirectory));
+                return;
+            }
+            ToastUtils.toastLong(activity, activity.getString(R.string.ScopedSharedFolderNotice));
+            LimboFileManager.promptLegacyStorageAccess(activity, fileType, requestCode, root.getPath());
+            return;
+        }
 
         String state = Environment.getExternalStorageState();
         if (!Environment.MEDIA_MOUNTED.equals(state)) {
@@ -285,6 +298,19 @@ public class LimboFileManager extends ListActivity {
         else
             setTitle(getString(R.string.SelectAFile));
 
+        // Scoped storage cannot expose arbitrary document trees as native paths.
+        // Restrict the native shared-folder picker to this app's own directory.
+        if (fileType == FileType.SHARED_DIR
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            sharedRoot = getExternalFilesDir("shared");
+            if (sharedRoot == null || (!sharedRoot.isDirectory() && !sharedRoot.mkdirs())) {
+                ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+                finish();
+                return;
+            }
+            lastDirectory = sharedRoot.getPath();
+        }
+
         //set starting directory
         if (lastDirectory == null) {
             lastDirectory = Environment.getExternalStorageDirectory().getPath();
@@ -304,6 +330,10 @@ public class LimboFileManager extends ListActivity {
     }
 
     private void checkPermissionsAndBrowse() {
+        if (sharedRoot != null) {
+            fill(currdir.listFiles());
+            return;
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
             if (ActivityCompat.shouldShowRequestPermissionRationale(this,
@@ -380,7 +410,7 @@ public class LimboFileManager extends ListActivity {
         } else {
 
             file = items.get(selectionRowID);
-            if (file == null) {
+            if (file == null || !isWithinSharedRoot(file)) {
                 ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
             } else if (!file.isDirectory() && selectionMode == SelectionMode.DIRECTORY) {
                 ToastUtils.toastShort(this, getString(R.string.NotADirectory));
@@ -400,7 +430,20 @@ public class LimboFileManager extends ListActivity {
         }
     }
 
+    private boolean isWithinSharedRoot(File candidate) {
+        if (sharedRoot == null) return true;
+        if (candidate == null) return false;
+        try {
+            String root = sharedRoot.getCanonicalPath();
+            String path = candidate.getCanonicalPath();
+            return path.equals(root) || path.startsWith(root + File.separator);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
     private void fillWithParent() {
+        if (sharedRoot != null && !isWithinSharedRoot(currdir.getParentFile())) return;
         if (currdir.getPath().equalsIgnoreCase("/")) {
             currentDir.setText(currdir.getPath());
             fill(currdir.listFiles());
@@ -468,6 +511,10 @@ public class LimboFileManager extends ListActivity {
 
     private void createDirectory(String dirName) {
         File dir = new File(currdir, dirName);
+        if (!isWithinSharedRoot(dir)) {
+            ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+            return;
+        }
         if (!dir.exists()) {
             dir.mkdirs();
         } else {
@@ -476,6 +523,10 @@ public class LimboFileManager extends ListActivity {
     }
 
     public void selectDir() {
+        if (!isWithinSharedRoot(currdir) || !currdir.isDirectory() || !currdir.canRead() || !currdir.canWrite()) {
+            ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+            return;
+        }
         Intent data = new Intent();
         Bundle bundle = new Bundle();
         bundle.putString("currDir", this.currdir.getPath());

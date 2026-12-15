@@ -157,7 +157,7 @@ public class MachineExporter extends AsyncTask<Void, Void, Void> {
             String machinesToExport = MachineOpenHelper.getInstance().exportMachines();
             byte [] contents = machinesToExport.getBytes();
             Uri fileCreatedUri = FileUtils.exportFileContents(activity, exportDirUri, exportFileName, contents);
-            displayName = FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
+            displayName = fileCreatedUri == null ? null : FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
         } else {
             String filePath = exportMachinesFile(activity, exportDir, exportFileName);
             displayName = filePath;

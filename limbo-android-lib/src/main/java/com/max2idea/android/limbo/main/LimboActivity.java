@@ -57,6 +57,9 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.widget.NestedScrollView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.limbo.emu.lib.R;
 import com.max2idea.android.limbo.dialog.DialogUtils;
@@ -941,6 +944,19 @@ public class LimboActivity extends AppCompatActivity
         clearNotifications();
         setupStrictMode();
         setContentView(R.layout.limbo_main);
+        if (Build.VERSION.SDK_INT >= 35) {
+            View root = findViewById(R.id.main_layout);
+            final int left = root.getPaddingLeft(), top = root.getPaddingTop();
+            final int right = root.getPaddingRight(), bottom = root.getPaddingBottom();
+            ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(left + bars.left, top + bars.top,
+                        right + bars.right, bottom + bars.bottom);
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(root);
+        }
         setupWidgets();
         setupController();
         setupDiskMapping();
@@ -1509,16 +1525,44 @@ public class LimboActivity extends AppCompatActivity
     }
 
     private boolean validateFiles() {
-        return FileUtils.fileValid(getMachine().getHdaImagePath())
-                && FileUtils.fileValid(getMachine().getHdbImagePath())
-                && FileUtils.fileValid(getMachine().getHdcImagePath())
-                && FileUtils.fileValid(getMachine().getHddImagePath())
-                && FileUtils.fileValid(getMachine().getFdaImagePath())
-                && FileUtils.fileValid(getMachine().getFdbImagePath())
-                && FileUtils.fileValid(getMachine().getSdImagePath())
-                && FileUtils.fileValid(getMachine().getCdImagePath())
-                && FileUtils.fileValid(getMachine().getKernel())
-                && FileUtils.fileValid(getMachine().getInitRd());
+        Machine machine = getMachine();
+        String[] paths = {machine.getHdaImagePath(), machine.getHdbImagePath(),
+                machine.getHdcImagePath(), machine.getHddImagePath(),
+                machine.getFdaImagePath(), machine.getFdbImagePath(),
+                machine.getSdImagePath(), machine.getCdImagePath(),
+                machine.getKernel(), machine.getInitRd()};
+        FileType[] types = {FileType.HDA, FileType.HDB, FileType.HDC, FileType.HDD,
+                FileType.FDA, FileType.FDB, FileType.SD, FileType.CDROM,
+                FileType.KERNEL, FileType.INITRD};
+        for (int i = 0; i < paths.length; i++) {
+            if (!FileUtils.fileValid(paths[i])) {
+                promptDiskReselection(types[i], paths[i]);
+                return false;
+            }
+        }
+        String shared = machine.getSharedFolderPath();
+        if (Config.enableSharedFolder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && shared != null && !shared.isEmpty()
+                && (shared.startsWith("content://") || !new File(shared).isDirectory()
+                    || !new File(shared).canRead() || !new File(shared).canWrite())) {
+            promptDiskReselection(FileType.SHARED_DIR, shared);
+            return false;
+        }
+        return true;
+    }
+
+    private void promptDiskReselection(FileType type, String path) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.AccessDenied)
+                .setMessage(FileUtils.getFullPathFromDocumentFilePath(path) + "\n"
+                        + getString(R.string.PleaseReassingYourDiskFiles))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    browseFileType = type;
+                    LimboFileManager.browse(this, type, type == FileType.SHARED_DIR
+                            ? Config.OPEN_SHARED_DIR_REQUEST_CODE : Config.OPEN_IMAGE_FILE_REQUEST_CODE);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void onStopButton(boolean exitApp) {

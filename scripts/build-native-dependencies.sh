@@ -35,8 +35,13 @@ download() {
     mv "$archive.part" "$archive"
   fi
   if [[ ! -d "$work/src/$name" ]]; then
-    mkdir -p "$work/src/$name"
-    tar -xf "$archive" --strip-components=1 -C "$work/src/$name"
+    local tmp
+    tmp="$(mktemp -d "$work/src/.$name.XXXXXX")"
+    if ! tar -xf "$archive" --strip-components=1 -C "$tmp"; then
+      rm -rf "$tmp"
+      return 1
+    fi
+    mv "$tmp" "$work/src/$name"
   fi
 }
 cross="$work/android.ini"

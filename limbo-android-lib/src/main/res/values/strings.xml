@@ -240,6 +240,7 @@
     <string name="CheckSoftwareUpdatesSummary">Check for software updates on startup</string>
     <string name="FailedToSaveLogFile">\"Failed to save log file: \"</string>
     <string name="SharedFolder">Shared Folder</string>
+    <string name="ScopedSharedFolderNotice">Android 11 and later require an app-accessible shared folder. Choose a folder inside the Limbo shared directory.</string>
     <string name="AudioCard">Audio Card</string>
     <string name="IAcknowledge">I Acknowledge</string>
     <string name="NewMachineName">New Machine Name</string>

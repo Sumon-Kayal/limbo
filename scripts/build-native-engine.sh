@@ -44,8 +44,21 @@ cpufeatures="${ANDROID_CPUFEATURES_DIR:-$ndk/sources/android/cpufeatures}"
 test -f "$cpufeatures/cpu-features.c"
 test -f "$cpufeatures/cpu-features.h"
 cpufeatures="$(cd "$cpufeatures" && pwd)"
-# Substitute only the removed source location, not the library or API.
-sed -i 's|${ANDROID_NDK}/sources/android/cpufeatures|'"$cpufeatures"'|g' "$sdl/CMakeLists.txt"
+# Always read the original CMake file from the pinned archive, not a previously
+# rewritten cached source. Python's literal replacement also handles path punctuation.
+archive="$work/upstream/SDL2-$(version sdl2).tar.gz"
+tar -xOf "$archive" "SDL2-$(version sdl2)/CMakeLists.txt" > "$sdl/CMakeLists.txt.pristine"
+python3 - "$sdl/CMakeLists.txt.pristine" "$sdl/CMakeLists.txt" "$cpufeatures" <<'PY'
+from pathlib import Path
+import sys
+source, dest, cpu = sys.argv[1:]
+original = Path(source).read_text()
+anchor = "${ANDROID_NDK}/sources/android/cpufeatures"
+if anchor not in original:
+    raise SystemExit("SDL cpufeatures anchor missing")
+Path(dest).write_text(original.replace(anchor, cpu))
+PY
+rm "$sdl/CMakeLists.txt.pristine"
 jobs="${BUILD_THREADS:-$(nproc)}"
 cmake -S "$sdl" -B "$work/sdl-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
