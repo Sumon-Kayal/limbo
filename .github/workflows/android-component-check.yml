@@ -59,3 +59,26 @@ jobs:
       - uses: actions/checkout@v5
       - name: Fetch pinned upstream releases (no patch port)
         run: bash scripts/fetch-native-sources.sh "$RUNNER_TEMP/upstream-native"
+
+  native-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: android-actions/setup-android@v4
+      - name: Install NDK and cross-build dependencies
+        run: |
+          sdkmanager 'ndk;30.0.16248370'
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          if [ ! -f "$ndk/sources/android/cpufeatures/cpu-features.c" ]; then
+            sdkmanager 'ndk;28.2.13676358'
+            echo "ANDROID_CPUFEATURES_DIR=$ANDROID_HOME/ndk/28.2.13676358/sources/android/cpufeatures" >> "$GITHUB_ENV"
+          fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config ninja-build cmake meson python3-venv autoconf automake libtool gettext bison flex
+          python3 -m venv "$RUNNER_TEMP/limbo-engine"
+          "$RUNNER_TEMP/limbo-engine/bin/pip" install 'meson>=1.5,<2' ninja
+          echo "$RUNNER_TEMP/limbo-engine/bin" >> "$GITHUB_PATH"
+      - name: Cross-compile SDL2 and QEMU for Android ARM64
+        run: bash scripts/build-native-engine.sh arm64-v8a x86_64-softmmu

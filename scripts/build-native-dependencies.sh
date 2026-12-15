@@ -94,7 +94,13 @@ meson_build() {
   meson compile -C "$work/$name-meson" -j "$jobs"
   meson install -C "$work/$name-meson"
 }
-meson_build pixman -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled
+# The original Limbo build disabled ARMv7 SIMD fast paths. Preserve that
+# behavior when the modern NDK no longer ships the old cpu-features header.
+pixman_arm=()
+if [[ "$abi" == armeabi-v7a ]]; then
+  pixman_arm=(-Darm-simd=disabled -Dneon=disabled)
+fi
+meson_build pixman -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled "${pixman_arm[@]}"
 meson_build glib -Dtests=false -Dinstalled_tests=false -Dintrospection=disabled -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dnls=disabled
 # Verify versions and link an Android shared object against the new archives.
 pkg-config --modversion libffi libpcre2-8 pixman-1 glib-2.0

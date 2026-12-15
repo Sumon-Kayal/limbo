@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Independent cross-build check of the selected SDL/QEMU sources. Not an APK.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pins="$root/native-modernization.properties"
+version() { sed -n "s/^$1=//p" "$pins"; }
+: "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}"
+abi="${1:-arm64-v8a}"
+targets="${2:-x86_64-softmmu}"
+api="$(version androidApi)"
+case "$abi" in
+  arm64-v8a) triple=aarch64-linux-android; cpu=aarch64 ;;
+  armeabi-v7a) triple=armv7a-linux-androideabi; cpu=arm ;;
+  x86) triple=i686-linux-android; cpu=i386 ;;
+  x86_64) triple=x86_64-linux-android; cpu=x86_64 ;;
+  *) echo "Unknown ABI: $abi" >&2; exit 2 ;;
+esac
+ndk="$(cd "$ANDROID_NDK_HOME" && pwd)"
+toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
+work="${NATIVE_BUILD_DIR:-$root/build/native-modern/$abi-$(version ndk)-$(version glib)-$(version libffi)-$(version pixman)-$(version pcre2)}"
+mkdir -p "$work"
+work="$(cd "$work" && pwd)"
+export NATIVE_BUILD_DIR="$work"
+prefix="$work/prefix"
+if [[ ! -f "$prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
+  bash "$root/scripts/build-native-dependencies.sh" "$abi"
+fi
+bash "$root/scripts/fetch-native-sources.sh" "$work/upstream"
+sdl="$work/upstream/SDL2-$(version sdl2)"
+qemu="$work/upstream/qemu-$(version qemu)"
+# SDL2 still expects the NDK's historic cpufeatures source. Keep the compiler
+# on r30; use a separate, explicit compatibility source directory if needed.
+cpufeatures="${ANDROID_CPUFEATURES_DIR:-$ndk/sources/android/cpufeatures}"
+test -f "$cpufeatures/cpu-features.c"
+test -f "$cpufeatures/cpu-features.h"
+cpufeatures="$(cd "$cpufeatures" && pwd)"
+# Substitute only the removed source location, not the library or API.
+sed -i 's|${ANDROID_NDK}/sources/android/cpufeatures|'"$cpufeatures"'|g' "$sdl/CMakeLists.txt"
+jobs="${BUILD_THREADS:-$(nproc)}"
+cmake -S "$sdl" -B "$work/sdl-build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$api" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+  -DCMAKE_INSTALL_LIBDIR=lib -DSDL_SHARED=ON -DSDL_STATIC=OFF \
+  -DSDL_TEST=OFF -DSDL_TESTS=OFF -DSDL2_DISABLE_SDL2MAIN=ON \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
+cmake --build "$work/sdl-build" --parallel "$jobs"
+cmake --install "$work/sdl-build"
+test -f "$prefix/lib/libSDL2.so"
+"$toolchain/bin/llvm-readelf" -h -l "$prefix/lib/libSDL2.so"
+# Create the compiler/binutils prefix expected by QEMU's configure.
+mkdir -p "$work/bin" "$work/qemu-build"
+for name in ar nm ranlib strip objcopy readelf objdump; do
+  ln -sfn "$toolchain/bin/llvm-$name" "$work/bin/android-$name"
+done
+ln -sfn "$(command -v pkg-config)" "$work/bin/android-pkg-config"
+export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+(
+  cd "$work/qemu-build"
+  "$qemu/configure" \
+    --cross-prefix="$work/bin/android-" --host-cc=gcc \
+    --cc="$toolchain/bin/${triple}${api}-clang" \
+    --cxx="$toolchain/bin/${triple}${api}-clang++" --cpu="$cpu" \
+    --target-list="$targets" --enable-download \
+    --disable-docs --disable-tools --disable-guest-agent \
+    --disable-gtk --disable-opengl --disable-curses --disable-spice \
+    --disable-kvm --enable-tcg --enable-sdl --enable-vnc \
+    --enable-slirp --enable-fdt=internal --audio-drv-list=sdl \
+    --disable-vnc-jpeg --disable-vnc-png --disable-vnc-sasl \
+    --disable-linux-aio --disable-linux-io-uring --disable-seccomp \
+    --disable-vhost-net --disable-vhost-user --disable-virtfs \
+    --disable-gnutls --disable-nettle --disable-capstone \
+    --extra-cflags="-I$prefix/include -fPIC" \
+    --extra-ldflags="-L$prefix/lib -Wl,-z,max-page-size=16384 -llog"
+  make -j"$jobs"
+)
+for target in ${targets//,/ }; do
+  binary="$work/qemu-build/qemu-system-${target%-softmmu}"
+  test -f "$binary"
+  "$toolchain/bin/llvm-readelf" -h -l "$binary"
+done
+echo "Upstream cross-build only; Limbo JNI integration and APK packaging are separate."
