@@ -294,6 +294,16 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_stop(
 
 	int restart_int = jint_restart;
 
+    if (handle != NULL) {
+        typedef void (*limbo_stop_t)(int restart);
+        dlerror();
+        limbo_stop_t limbo_stop = (limbo_stop_t)dlsym(handle, "limbo_qemu_request_stop");
+        if (limbo_stop != NULL && dlerror() == NULL) {
+            limbo_stop(restart_int);
+            return (*env)->NewStringUTF(env, restart_int ? "VM Restart Request" : "VM Shutdown Request");
+        }
+    }
+
     if(restart_int) {
         typedef void (*reset_vm_t)(int);
         dlerror();

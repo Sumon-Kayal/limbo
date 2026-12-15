@@ -1,12 +1,14 @@
 diff --git a/system/main.c b/system/main.c
 --- a/system/main.c
 +++ b/system/main.c
-@@ -66,7 +66,22 @@
+@@ -66,7 +66,67 @@
  int (*qemu_main)(void) = os_darwin_cfrunloop_main;
  #endif
  
 -int main(int argc, char **argv)
 +#ifdef __LIMBO__
++#include "system/runstate.h"
++
 +/* Stable entry point for the Android JNI loader; do not call exit(). */
 +__attribute__((visibility("default")))
 +int limbo_qemu_run(int argc, char **argv)
@@ -18,6 +20,49 @@ diff --git a/system/main.c b/system/main.c
 +    bql_unlock();
 +    replay_mutex_unlock();
 +    return status;
++}
++
++/* Keep existing SAF redirection at the link boundary, without modifying
++ * Bionic's headers or redirecting calls inside libcompat-limbo itself. */
++#include <stdarg.h>
++#include <sys/stat.h>
++#include <fcntl.h>
++extern int android_open(const char *, int, ...);
++extern FILE *android_fopen(const char *, const char *);
++extern int android_close(int);
++extern int android_stat(const char *, struct stat *);
++extern int android_mkstemp(char *);
++int __wrap_open(const char *path, int flags, ...)
++{
++    if ((flags & O_CREAT) || ((flags & O_TMPFILE) == O_TMPFILE)) {
++        va_list ap;
++        va_start(ap, flags);
++        int mode = va_arg(ap, int);
++        va_end(ap);
++        return android_open(path, flags, mode);
++    }
++    return android_open(path, flags, 0);
++}
++int __wrap___open_2(const char *path, int flags)
++{
++    return android_open(path, flags, 0);
++}
++FILE *__wrap_fopen(const char *path, const char *mode)
++{
++    return android_fopen(path, mode);
++}
++int __wrap_close(int fd) { return android_close(fd); }
++int __wrap_stat(const char *path, struct stat *st) { return android_stat(path, st); }
++int __wrap_mkstemp(char *path) { return android_mkstemp(path); }
++
++__attribute__((visibility("default")))
++void limbo_qemu_request_stop(int restart)
++{
++    if (restart) {
++        qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
++    } else {
++        qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_UI);
++    }
 +}
 +#endif
 +
@@ -289,7 +334,7 @@ diff --git a/meson.build b/meson.build
  
    if target.endswith('-softmmu')
      execs = [{
-@@ -4449,14 +4450,25 @@
+@@ -4449,14 +4450,29 @@
        exe_name += '-unsigned'
      endif
  
@@ -308,7 +353,11 @@ diff --git a/meson.build b/meson.build
 +                 dependencies: arch_deps + exe['dependencies'],
 +                 objects: lib.extract_all_objects(recursive: true),
 +                 link_depends: [block_syms, qemu_syms],
-+                 link_args: link_args + ['-Wl,-z,max-page-size=16384'],
++                 link_args: link_args + ['-Wl,-z,max-page-size=16384',
++                   '-Wl,--wrap=open', '-Wl,--wrap=__open_2',
++                   '-Wl,--wrap=fopen', '-Wl,--wrap=close',
++                   '-Wl,--wrap=stat', '-Wl,--wrap=mkstemp',
++                   '-lcompat-limbo'],
 +                 gnu_symbol_visibility: 'default')
 +    else
 +      emulator = executable(exe_name, exe['sources'],

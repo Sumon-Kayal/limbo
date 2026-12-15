@@ -26,3 +26,7 @@ Scope: component versions and mandatory compatibility changes only. No feature a
 ## First QEMU/SDL patch port
 
 Version-specific patches now contain the source-level migration of the Limbo entry point, QEMU shared-library Meson target, display refresh, VGA redraw, SDL renderer and resolution callbacks, VNC refresh and keyboard behavior, audio defaults and SDL mouse/AAudio hooks. The JNI loader prefers the version-safe `limbo_qemu_run` entry point and retains its legacy fallback. CI checks exact upstream patch application. Remaining blockers: full QEMU configure and link integration including Android filesystem symbol redirection, breakpoint invalidation hook, exported reset/shutdown symbols, updated SDL Java/JNI bridge and native library packaging. The patch check is not a compile or runtime test; legacy native build remains active until those blockers are resolved. No new user-facing functionality.
+
+## Additional compatibility port
+
+The QEMU patch now includes the existing SAF link-boundary wrappers and a stable reset/shutdown entry point using current QEMU enum values. The SDL audio manager now supports the SDL 2.32.10 JNI audio signatures while retaining the old overloads and Limbo's public audio state and startup delay. Full SDLActivity/SDLSurface JNI migration remains pending (native method signatures and required callbacks), as does full cross-linking and APK packaging. Do not enable the new native binaries yet.
