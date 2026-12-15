@@ -185,6 +185,7 @@ public final class SafTreeBridge {
         if (e instanceof FsError) return ((FsError) e).errno;
         if (e instanceof android.system.ErrnoException) return ((android.system.ErrnoException) e).errno;
         if (e instanceof SecurityException) return OsConstants.EACCES;
+        if (e instanceof UnsupportedOperationException) return OsConstants.EOPNOTSUPP;
         if (e instanceof java.io.FileNotFoundException) return OsConstants.ENOENT;
         Log.w(TAG, "Document operation failed", e);
         return OsConstants.EIO;
@@ -295,21 +296,96 @@ public final class SafTreeBridge {
         } catch (Exception e) { return -errno(e); }
     }
 
-    public static int rename(byte[] from, byte[] to) {
-        try {
-            Path src = new Path(from), dst = new Path(to);
-            DocumentFile sp = src.parent(true), dp = dst.parent(true);
-            // Do not emulate atomic replacement by deleting the destination.
-            if (!src.tree.equals(dst.tree) || !sp.getUri().equals(dp.getUri())) {
-                throw new FsError(OsConstants.EXDEV);
-            }
-            DocumentFile doc = src.file(true);
-            if (src.leaf().equals(dst.leaf())) return 0;
-            if (child(dp, dst.leaf()) != null) throw new FsError(OsConstants.EEXIST);
-            if (!doc.renameTo(dst.leaf()) || !dst.leaf().equals(doc.getName())) {
+    private static int documentFlags(Uri uri) throws FsError {
+        try (Cursor cursor = context().getContentResolver().query(uri,
+                new String[]{DocumentsContract.Document.COLUMN_FLAGS}, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst() || cursor.isNull(0)) {
                 throw new FsError(OsConstants.EIO);
             }
-            return 0;
+            return cursor.getInt(0);
+        }
+    }
+
+    private static Uri treeDocument(Uri tree, Uri result) throws FsError {
+        if (result == null || !tree.getAuthority().equals(result.getAuthority())) {
+            throw new FsError(OsConstants.EIO);
+        }
+        return DocumentsContract.buildDocumentUriUsingTree(tree,
+                DocumentsContract.getDocumentId(result));
+    }
+
+    private static boolean sameDocument(DocumentFile doc, Uri uri) {
+        return doc != null && doc.getUri().getAuthority().equals(uri.getAuthority())
+                && DocumentsContract.getDocumentId(doc.getUri())
+                    .equals(DocumentsContract.getDocumentId(uri));
+    }
+
+    /**
+     * SAF has no atomic replace contract. A provider move can preserve the
+     * original name across directories; changing both directory and name
+     * requires two operations, with best-effort rollback on failure.
+     */
+    public static synchronized int rename(byte[] from, byte[] to) {
+        try {
+            Path src = new Path(from), dst = new Path(to);
+            if (!src.tree.equals(dst.tree)) throw new FsError(OsConstants.EXDEV);
+            DocumentFile sp = src.parent(true), dp = dst.parent(true);
+            DocumentFile doc = src.file(true);
+            String oldName = src.leaf(), newName = dst.leaf();
+            boolean sameParent = sp.getUri().equals(dp.getUri());
+            if (sameParent && oldName.equals(newName)) return 0;
+            // Never delete or overwrite an existing destination using SAF.
+            if (child(dp, newName) != null) throw new FsError(OsConstants.EEXIST);
+            if (doc.isDirectory() && dst.parts.size() > src.parts.size()
+                    && dst.parts.subList(0, src.parts.size()).equals(src.parts)) {
+                throw new FsError(OsConstants.EINVAL);
+            }
+            int flags = documentFlags(doc.getUri());
+            if (!oldName.equals(newName)
+                    && (flags & DocumentsContract.Document.FLAG_SUPPORTS_RENAME) == 0) {
+                throw new FsError(OsConstants.EOPNOTSUPP);
+            }
+            if (sameParent) {
+                Uri renamed = treeDocument(src.tree, DocumentsContract.renameDocument(
+                        context().getContentResolver(), doc.getUri(), newName));
+                if (!sameDocument(child(dp, newName), renamed)) {
+                    throw new FsError(OsConstants.EIO);
+                }
+                return 0;
+            }
+            if ((flags & DocumentsContract.Document.FLAG_SUPPORTS_MOVE) == 0) {
+                throw new FsError(OsConstants.EOPNOTSUPP);
+            }
+            if (child(dp, oldName) != null) throw new FsError(OsConstants.EEXIST);
+            Uri moved = treeDocument(src.tree, DocumentsContract.moveDocument(
+                    context().getContentResolver(), doc.getUri(), sp.getUri(), dp.getUri()));
+            if (!sameDocument(child(dp, oldName), moved)) throw new FsError(OsConstants.EIO);
+            if (oldName.equals(newName)) return 0;
+
+            try {
+                if (child(dp, newName) != null) throw new FsError(OsConstants.EEXIST);
+                Uri renamed = treeDocument(src.tree, DocumentsContract.renameDocument(
+                        context().getContentResolver(), moved, newName));
+                if (!sameDocument(child(dp, newName), renamed)) throw new FsError(OsConstants.EIO);
+                return 0;
+            } catch (Exception failure) {
+                // If the provider still exposes the moved source by its old
+                // name, try to restore it. Never remove another document.
+                try {
+                    if (sameDocument(child(dp, oldName), moved) && child(sp, oldName) == null) {
+                        Uri restored = treeDocument(src.tree, DocumentsContract.moveDocument(
+                                context().getContentResolver(), moved, dp.getUri(), sp.getUri()));
+                        if (!sameDocument(child(sp, oldName), restored)) {
+                            Log.w(TAG, "Shared-tree move rollback could not be verified");
+                        }
+                    } else {
+                        Log.w(TAG, "Shared-tree move rollback not safe");
+                    }
+                } catch (Exception rollback) {
+                    Log.w(TAG, "Shared-tree move rollback failed; original data was not deleted", rollback);
+                }
+                throw failure;
+            }
         } catch (Exception e) { return -errno(e); }
     }
 }

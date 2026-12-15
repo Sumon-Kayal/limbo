@@ -34,6 +34,10 @@
 #define MSG_BUFSIZE 1024
 #define MAX_STRING_LEN 1024
 
+/* Packaging verifies that the loader implements the SAF bridge ABI. */
+__attribute__((visibility("default"))) int limbo_saf_loader_abi(void);
+int limbo_saf_loader_abi(void) { return 1; }
+
 static int started = 0;
 void * handle = 0;
 
@@ -227,6 +231,10 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         typedef void (*saf_clear_t)(JNIEnv *);
         saf_init_t saf_init = (saf_init_t)dlsym(handle, "limbo_saf_init");
         saf_clear_t saf_clear = (saf_clear_t)dlsym(handle, "limbo_saf_clear");
+        if (!saf_init || !saf_clear) {
+            LOGE("Modern QEMU is missing the required SAF bridge ABI");
+            goto vm_finished;
+        }
         if (saf_init && saf_clear) {
             jclass bridge = (*env)->FindClass(env,
                     "com/max2idea/android/limbo/files/SafTreeBridge");
