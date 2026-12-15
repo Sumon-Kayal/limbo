@@ -110,7 +110,12 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
     --disable-gnutls --disable-nettle --disable-capstone \
     --extra-cflags="-I$prefix/include -fPIC" \
     --extra-ldflags="-L$prefix/lib -Wl,-z,max-page-size=16384 -llog"
-  make -j"$jobs"
+  # Build the selected emulator targets, not unrelated upstream examples/tests.
+  binaries=()
+  for target in ${targets//,/ }; do
+    binaries+=("qemu-system-${target%-softmmu}")
+  done
+  ninja -j "$jobs" "${binaries[@]}"
 )
 for target in ${targets//,/ }; do
   binary="$work/qemu-build/qemu-system-${target%-softmmu}"
