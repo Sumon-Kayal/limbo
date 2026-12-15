@@ -91,7 +91,7 @@ public class SafTreeProviderTest {
         assertTrue(Arrays.stream(SafTreeBridge.list(path("a")))
                 .anyMatch(n -> Arrays.equals(n, "renamed".getBytes(StandardCharsets.UTF_8))));
         assertEquals(0, SafTreeBridge.remove(path("a/renamed"), false));
-        assertEquals(0, SafTreeBridge.remove(path("a"), true));
+        assertEquals(-OsConstants.EOPNOTSUPP, SafTreeBridge.remove(path("a"), true));
     }
 
     @Test public void replacementDoesNotDestroyEitherFile() throws Exception {

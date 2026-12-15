@@ -176,6 +176,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 		jstring lib_filename, jstring lib_path,
 		jint sdl_scale_hint,
 		jobjectArray params) {
+    const char *run_error = NULL;
 	int res;
 	char res_msg[MSG_BUFSIZE + 1] = { 0 };
 
@@ -247,6 +248,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         saf_clear_t saf_clear = (saf_clear_t)dlsym(handle, "limbo_saf_clear");
         if (!saf_init || !saf_clear) {
             LOGE("Modern QEMU is missing the required SAF bridge ABI");
+            run_error = "Missing modern SAF bridge ABI";
             goto vm_finished;
         }
         if (saf_init && saf_clear) {
@@ -256,6 +258,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
                 if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
                 if (bridge) (*env)->DeleteLocalRef(env, bridge);
                 LOGE("Could not initialize SAF bridge");
+                run_error = "Could not initialize SAF bridge";
                 goto vm_finished;
             }
             (*env)->DeleteLocalRef(env, bridge);
@@ -264,6 +267,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         if (saf_init && saf_clear) saf_clear(env);
         if (status != 0) {
             LOGE("Modern QEMU exited with status %d", status);
+            run_error = "Modern QEMU exited with an error";
         }
         goto vm_finished;
     }
@@ -328,7 +332,7 @@ vm_finished:
 
     (*env)->ReleaseStringUTFChars(env, lib_path, lib_path_str);
 
-	sprintf(res_msg, "VM shutdown");
+	snprintf(res_msg, sizeof(res_msg), "%s", run_error ? run_error : "VM shutdown");
 	LOGV("%s", res_msg);
     return (*env)->NewStringUTF(env, res_msg);
 }

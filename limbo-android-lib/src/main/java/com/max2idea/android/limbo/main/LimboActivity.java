@@ -1545,8 +1545,9 @@ public class LimboActivity extends AppCompatActivity
                 FileType.FDA, FileType.FDB, FileType.SD, FileType.CDROM,
                 FileType.KERNEL, FileType.INITRD};
         for (int i = 0; i < paths.length; i++) {
-            if (!FileUtils.fileValid(paths[i])) {
-                promptDiskReselection(types[i], paths[i]);
+            boolean requireWrite = types[i] != FileType.CDROM && types[i] != FileType.KERNEL && types[i] != FileType.INITRD;
+            if (!FileUtils.fileValid(paths[i], requireWrite)) {
+                promptDiskReselection(machine, types[i], paths[i]);
                 return false;
             }
         }
@@ -1557,16 +1558,15 @@ public class LimboActivity extends AppCompatActivity
                     ? !SafTreeBridge.isEnabled(this) || !SafTreeBridge.canAccess(shared)
                     : Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!new File(shared).isDirectory()
                         || !new File(shared).canRead() || !new File(shared).canWrite()))) {
-            promptDiskReselection(FileType.SHARED_DIR, shared);
+            promptDiskReselection(machine, FileType.SHARED_DIR, shared);
             return false;
         }
         return true;
     }
 
-    private void promptDiskReselection(FileType type, String path) {
+    private void promptDiskReselection(Machine requestedMachine, FileType type, String path) {
         // Validation runs on the Start worker. Dialogs and picker launches
         // must run on the UI thread and must not target a newly selected VM.
-        Machine requestedMachine = getMachine();
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || getMachine() != requestedMachine) return;
             new AlertDialog.Builder(this)

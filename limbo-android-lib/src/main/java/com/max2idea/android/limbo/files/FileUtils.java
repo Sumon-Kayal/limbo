@@ -182,18 +182,23 @@ public class FileUtils {
     }
 
     public static boolean fileValid(String path) {
-        if (path == null || path.isEmpty() || path.equals("None"))
-            return true;
+        return fileValid(path, path != null && !path.toLowerCase(java.util.Locale.ROOT).endsWith(".iso"));
+    }
+
+    public static boolean fileValid(String path, boolean requireWrite) {
+        if (path == null || path.isEmpty() || path.equals("None")) return true;
         if (path.startsWith("content://") || path.startsWith("/content/")) {
-            int fd = get_fd(path);
-            if (fd <= 0)
-                return false;
-        } else {
-            File file = new File(path);
-            return file.isFile() && file.canRead()
-                    && (path.toLowerCase(java.util.Locale.ROOT).endsWith(".iso") || file.canWrite());
+            try (android.os.ParcelFileDescriptor fd = LimboApplication.getInstance()
+                    .getContentResolver().openFileDescriptor(
+                            android.net.Uri.parse(decodeDocumentFilePath(path)),
+                            requireWrite ? "rw" : "r")) {
+                if (fd == null) return false;
+                android.system.Os.lseek(fd.getFileDescriptor(), 0, android.system.OsConstants.SEEK_SET);
+                return true;
+            } catch (Exception e) { return false; }
         }
-        return true;
+        File file = new File(path);
+        return file.isFile() && file.canRead() && (!requireWrite || file.canWrite());
     }
 
     //TODO: we should pass the modes from the backend and translate them

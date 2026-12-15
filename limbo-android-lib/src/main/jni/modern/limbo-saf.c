@@ -374,6 +374,7 @@ int limbo_saf_open_disk(const char *path, int flags)
     JNIEnv *env;
     jbyteArray arg;
     int ret;
+    if (flags & O_DIRECTORY) { errno = EINVAL; return -1; }
     if (!begin(&call)) return -1;
     env = call.env;
     arg = path_arg(env, path);

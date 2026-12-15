@@ -105,11 +105,10 @@ public class LimboFileManager extends ListActivity {
         if (fileType == FileType.SHARED_DIR && SafTreeBridge.isEnabled(activity)) {
             try {
                 promptOpenFileASF(activity, fileType, getASFFileManagerRequestCode(requestCode), lastDir);
+                return;
             } catch (RuntimeException e) {
-                Log.w(TAG, "Shared tree picker unavailable", e);
-                ToastUtils.toastShort(activity, activity.getString(R.string.FeaturDisabled));
+                Log.w(TAG, "Shared tree picker unavailable; using local fallback", e);
             }
-            return;
         }
 
         if (fileType == FileType.SHARED_DIR

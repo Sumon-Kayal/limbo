@@ -154,6 +154,8 @@ public final class SafTreeBridge {
                 new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID},
                 null, null, null)) {
             if (cursor == null) throw new FsError(OsConstants.EIO);
+            if (cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING, false))
+                throw new FsError(OsConstants.EAGAIN);
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
                 if (id == null || !expected.add(id)) throw new FsError(OsConstants.EIO);
@@ -240,17 +242,11 @@ public final class SafTreeBridge {
             if (!decoded.startsWith("content://")) throw new FsError(OsConstants.EINVAL);
             Uri uri = Uri.parse(decoded);
             boolean write = (flags & OsConstants.O_ACCMODE) != OsConstants.O_RDONLY;
-            if ((flags & (OsConstants.O_EXCL | OsConstants.O_DIRECTORY)) != 0)
+            if ((flags & OsConstants.O_EXCL) != 0)
                 throw new FsError(OsConstants.EINVAL);
-            boolean granted = false;
-            for (UriPermission grant : context().getContentResolver().getPersistedUriPermissions()) {
-                if (grant.getUri().equals(uri) && grant.isReadPermission()
-                        && (!write || grant.isWritePermission())) {
-                    granted = true;
-                    break;
-                }
-            }
-            if (!granted) throw new FsError(OsConstants.EACCES);
+            // The resolver enforces effective document and ancestor-tree grants.
+            // Exact URI equality would incorrectly reject documents created in
+            // a persisted tree. The native caller cannot bypass provider access.
             try (ParcelFileDescriptor fd = context().getContentResolver().openFileDescriptor(uri, write ? "rw" : "r")) {
                 if (fd == null) throw new FsError(OsConstants.EIO);
                 Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET);
@@ -327,7 +323,12 @@ public final class SafTreeBridge {
             if (directory != doc.isDirectory()) {
                 throw new FsError(directory ? OsConstants.ENOTDIR : OsConstants.EISDIR);
             }
-            if (directory && children(doc).length != 0) throw new FsError(OsConstants.ENOTEMPTY);
+            if (directory) {
+                if (children(doc).length != 0) throw new FsError(OsConstants.ENOTEMPTY);
+                // SAF providers may recursively delete even after an empty listing.
+                // No generic nonrecursive rmdir guarantee exists.
+                throw new FsError(OsConstants.EOPNOTSUPP);
+            }
             if (!doc.delete()) throw new FsError(OsConstants.EACCES);
             return 0;
         } catch (Exception e) { return -errno(e); }

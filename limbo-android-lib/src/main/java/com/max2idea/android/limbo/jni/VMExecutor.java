@@ -51,7 +51,7 @@ import java.util.Arrays;
  * Class is used to start and stop the qemu process and communicate file descriptions, mouse,
  * and keyboard events.
  */
-class VMExecutor extends MachineExecutor {
+public class VMExecutor extends MachineExecutor {
     private static final String TAG = "VMExecutor";
 
     private static final String cdDeviceName = "ide1-cd0";
@@ -519,11 +519,11 @@ private String getQemuLibrary() {
     }
 
     private String getInitRd() {
-        return FileUtils.encodeDocumentFilePath(getMachine().getInitRd());
+        return getDriveFilePath(getMachine().getInitRd());
     }
 
     private String getKernel() {
-        return FileUtils.encodeDocumentFilePath(getMachine().getKernel());
+        return getDriveFilePath(getMachine().getKernel());
     }
 
     public String getDriveFilePath(String driveFilePath) {
