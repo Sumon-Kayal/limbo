@@ -1,0 +1,26 @@
+name: Android component check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  java-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - name: Compile Android Java modules (no native engine validation)
+        run: gradle --no-daemon :limbo-android-lib:compileDebugJavaWithJavac :limbo-android-x86:compileDebugJavaWithJavac :limbo-android-arm:compileDebugJavaWithJavac :limbo-android-ppc:compileDebugJavaWithJavac :limbo-android-sparc:compileDebugJavaWithJavac
