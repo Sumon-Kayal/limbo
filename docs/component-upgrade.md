@@ -68,3 +68,7 @@ Test CI #12 confirmed Java and all four ABI dependency builds pass; SDL2 and QEM
 ### Modern engine integration stage 1
 
 The Android compile check now targets both the standalone emulator and a position-independent shared-library candidate with explicit run/stop ABI symbols. The loader recognizes the modern ABI and preserves legacy fallback. The statx direct-I/O alignment optimization is skipped on Android (QEMU's existing alignment probes remain); memfd failure tries the NDK SharedMemory API and validates a sized, seekable descriptor. No APK is published by this stage. JNI filesystem/SDL compatibility, safe QEMU process lifecycle and runtime validation remain open.
+
+### SAF tree bridge stage
+
+The new SafTreeBridge Java adapter and Android-only vvfat shim support persisted document trees, local paths, directory listing, metadata, seekable file descriptors, creation, empty-directory removal, file removal and same-directory non-overwriting rename. Unsupported providers/operations fail rather than accessing arbitrary host paths. The picker is gated by the `LIMBO_SAF_TREE_ABI` asset (exact content `1`); this is intentionally not emitted until complete native integration and runtime checks succeed. Cross-directory rename, atomic replacement, nonseekable providers, and full provider conformance remain unsupported or unverified. Existing app-specific shared folders remain available as fallback. No upgraded APK is claimed.

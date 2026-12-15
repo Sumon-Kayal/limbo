@@ -65,6 +65,7 @@ import com.limbo.emu.lib.R;
 import com.max2idea.android.limbo.dialog.DialogUtils;
 import com.max2idea.android.limbo.files.FileInstaller;
 import com.max2idea.android.limbo.files.FileUtils;
+import com.max2idea.android.limbo.files.SafTreeBridge;
 import com.max2idea.android.limbo.help.Help;
 import com.max2idea.android.limbo.install.Installer;
 import com.max2idea.android.limbo.keyboard.KeyboardUtils;
@@ -1543,8 +1544,10 @@ public class LimboActivity extends AppCompatActivity
         String shared = machine.getSharedFolderPath();
         if (Config.enableSharedFolder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 && shared != null && !shared.isEmpty() && !shared.equals("None")
-                && (shared.startsWith("content://") || !new File(shared).isDirectory()
-                    || !new File(shared).canRead() || !new File(shared).canWrite())) {
+                && (shared.startsWith("content://")
+                    ? !SafTreeBridge.isEnabled(this) || !SafTreeBridge.canAccess(shared)
+                    : !new File(shared).isDirectory() || !new File(shared).canRead()
+                        || !new File(shared).canWrite())) {
             promptDiskReselection(FileType.SHARED_DIR, shared);
             return false;
         }
@@ -2388,7 +2391,11 @@ public class LimboActivity extends AppCompatActivity
         } else if (requestCode == Config.OPEN_SHARED_DIR_REQUEST_CODE || requestCode == Config.OPEN_SHARED_DIR_ASF_REQUEST_CODE) {
             String file;
             if (requestCode == Config.OPEN_SHARED_DIR_ASF_REQUEST_CODE) {
-                file = FileUtils.getFileUriFromIntent(this, data, true);
+                browseFileType = FileType.SHARED_DIR;
+                file = SafTreeBridge.isEnabled(this) ? SafTreeBridge.takeTree(this, data) : null;
+                if (file == null && data != null && data.getData() != null) {
+                    ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+                }
             } else {
                 browseFileType = FileUtils.getFileTypeFromIntent(this, data);
                 file = FileUtils.getDirPathFromIntent(this, data);

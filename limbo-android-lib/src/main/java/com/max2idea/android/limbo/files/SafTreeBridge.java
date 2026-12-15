@@ -3,6 +3,7 @@ package com.max2idea.android.limbo.files;
 import android.content.Context;
 import android.content.Intent;
 import android.content.UriPermission;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
@@ -141,10 +142,37 @@ public final class SafTreeBridge {
         }
     }
 
+    // DocumentFile.listFiles() may suppress a provider query failure. Require
+    // a complete, successful query before enumerating or deleting directories.
+    private static DocumentFile[] children(DocumentFile parent) throws FsError {
+        if (!parent.isDirectory()) throw new FsError(OsConstants.ENOTDIR);
+        Uri uri = parent.getUri();
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(uri,
+                DocumentsContract.getDocumentId(uri));
+        java.util.HashSet<String> expected = new java.util.HashSet<>();
+        try (Cursor cursor = context().getContentResolver().query(children,
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID},
+                null, null, null)) {
+            if (cursor == null) throw new FsError(OsConstants.EIO);
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                if (id == null || !expected.add(id)) throw new FsError(OsConstants.EIO);
+            }
+        }
+        DocumentFile[] actual = parent.listFiles();
+        for (DocumentFile doc : actual) {
+            if (!expected.remove(DocumentsContract.getDocumentId(doc.getUri()))) {
+                throw new FsError(OsConstants.EIO);
+            }
+        }
+        if (!expected.isEmpty()) throw new FsError(OsConstants.EIO);
+        return actual;
+    }
+
     private static DocumentFile child(DocumentFile parent, String name) throws FsError {
         if (!parent.isDirectory()) throw new FsError(OsConstants.ENOTDIR);
         DocumentFile found = null;
-        for (DocumentFile doc : parent.listFiles()) {
+        for (DocumentFile doc : children(parent)) {
             if (name.equals(doc.getName())) {
                 if (found != null) throw new FsError(OsConstants.EIO);
                 found = doc;
@@ -170,7 +198,7 @@ public final class SafTreeBridge {
             names.add(new byte[]{'.'});
             names.add(new byte[]{'.', '.'});
             java.util.HashSet<String> seen = new java.util.HashSet<>();
-            for (DocumentFile doc : dir.listFiles()) {
+            for (DocumentFile doc : children(dir)) {
                 String name = doc.getName();
                 if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
                         || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0 || !seen.add(name)) {
@@ -261,7 +289,7 @@ public final class SafTreeBridge {
             if (directory != doc.isDirectory()) {
                 throw new FsError(directory ? OsConstants.ENOTDIR : OsConstants.EISDIR);
             }
-            if (directory && doc.listFiles().length != 0) throw new FsError(OsConstants.ENOTEMPTY);
+            if (directory && children(doc).length != 0) throw new FsError(OsConstants.ENOTEMPTY);
             if (!doc.delete()) throw new FsError(OsConstants.EACCES);
             return 0;
         } catch (Exception e) { return -errno(e); }

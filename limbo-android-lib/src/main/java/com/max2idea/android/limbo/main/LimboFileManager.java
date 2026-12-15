@@ -52,6 +52,7 @@ import androidx.core.content.ContextCompat;
 import com.limbo.emu.lib.R;
 import com.max2idea.android.limbo.dialog.DialogUtils;
 import com.max2idea.android.limbo.files.FileUtils;
+import com.max2idea.android.limbo.files.SafTreeBridge;
 import com.max2idea.android.limbo.machine.Machine.FileType;
 import com.max2idea.android.limbo.toast.ToastUtils;
 
@@ -100,6 +101,16 @@ public class LimboFileManager extends ListActivity {
     public static void browse(Activity activity, FileType fileType, int requestCode) {
 
         String lastDir = getLastDir(activity, fileType);
+
+        if (fileType == FileType.SHARED_DIR && SafTreeBridge.isEnabled(activity)) {
+            try {
+                promptOpenFileASF(activity, fileType, getASFFileManagerRequestCode(requestCode), lastDir);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Shared tree picker unavailable", e);
+                ToastUtils.toastShort(activity, activity.getString(R.string.FeaturDisabled));
+            }
+            return;
+        }
 
         if (fileType == FileType.SHARED_DIR
                 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {

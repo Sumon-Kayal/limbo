@@ -27,6 +27,7 @@ import android.view.Gravity;
 
 import com.limbo.emu.lib.R;
 import com.max2idea.android.limbo.files.FileUtils;
+import com.max2idea.android.limbo.files.SafTreeBridge;
 import com.max2idea.android.limbo.machine.MachineAction;
 import com.max2idea.android.limbo.machine.MachineController;
 import com.max2idea.android.limbo.machine.MachineExecutor;
@@ -542,7 +543,16 @@ private String getQemuLibrary() {
                 2, getMachine().getHdcInterface());
         addHardDisk(paramsList, getDriveFilePath(getMachine().getHddImagePath()),
                 3, getMachine().getHddInterface());
-        addSharedFolder(paramsList, getDriveFilePath(getMachine().getSharedFolderPath()));
+        String shared = getMachine().getSharedFolderPath();
+        if (shared != null && shared.startsWith("content://")) {
+            if (!SafTreeBridge.isEnabled(LimboApplication.getInstance())
+                    || !SafTreeBridge.canAccess(shared)) {
+                throw new IllegalStateException("Shared document tree is not available; reselect it");
+            }
+            addSharedFolder(paramsList, SafTreeBridge.nativePath(shared));
+        } else {
+            addSharedFolder(paramsList, getDriveFilePath(shared));
+        }
     }
 
     public void addHardDisk(ArrayList<String> paramsList, String imagePath, int index, String hdInterface) {
