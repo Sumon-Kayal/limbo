@@ -8,9 +8,9 @@ Version-first update, 2026-12-15. No new user-facing features or UI/architecture
 | Gradle | 9.9.4 |
 | JDK (CI runtime) | 25 LTS |
 | Java source / bytecode | 17 |
-| Compile and target SDK | 37 |
+| Compile and target SDK | 36 |
 | Minimum SDK | 28 |
-| Android SDK Build Tools | 37.0.0 |
+| Android SDK Build Tools | 36.0.0 |
 | NDK | r30 (30.0.16248370) |
 | AppCompat | 1.8.0 |
 | Material Components (Views) | 1.14.0 |
@@ -31,6 +31,8 @@ The SDL2 version is the latest verified release of the original SDL2 library; SD
 
 Run `bash scripts/fetch-native-sources.sh` to retrieve and unpack the selected upstream releases. The existing isolated native-dependency cross-build also uses the new pins. The native Makefile now selects QEMU 11.1.4 and NDK r30 by default, but the old QEMU configuration explicitly rejects unsupported versions; it must not fall back silently to QEMU 5.1.0. No new native binaries are packaged. Previous experimental port work is preserved in Git history and removed from the active version-first diff. Original upstream Limbo patches are retained unmodified.
 
-This change is deliberately version-first, not a completed port. Native compilation, integration, Android API 37 compatibility, source checksums, Gradle wrapper regeneration and device validation remain pending. Do not release an APK as upgraded until all checks pass.
+This change is deliberately version-first, not a completed port. Native compilation, integration, Android API 36 compatibility, source checksums, committing the regenerated Gradle wrapper and device validation remain pending. Do not release an APK as upgraded until all checks pass.
 
 Sources: https://www.qemu.org/download/ ; https://www.libsdl.org/release/ ; https://download.gnome.org/sources/glib/2.90/ ; https://github.com/libffi/libffi/releases ; https://www.cairographics.org/releases/ ; https://github.com/PCRE2Project/pcre2/releases ; https://developer.android.com/ndk/downloads ; https://developer.android.com/build/releases/agp-9-5-0-release-notes ; https://docs.gradle.org/current/release-notes.html ; https://developer.android.com/jetpack/androidx/versions ; https://github.com/material-components/material-components-android/releases.
+
+API 37 is a preview SDK and `platforms;android-37` was unavailable in the stable CI repository. Use stable API 36 and build tools 36.0.0 for now; retain the other upgraded pins. CI regenerates the wrapper before Java compilation.

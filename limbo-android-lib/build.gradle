@@ -3,18 +3,18 @@ apply plugin: 'com.android.library'
 android {
     namespace 'com.limbo.emu.lib'
     ndkVersion '30.0.16248370'
-    buildToolsVersion '37.0.0'
+    buildToolsVersion '36.0.0'
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    compileSdk 37
+    compileSdk 36
 
 
     defaultConfig{
         minSdk 28
-        targetSdk 37
+        targetSdk 36
     }
     buildTypes {
         release {
