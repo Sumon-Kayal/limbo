@@ -182,7 +182,7 @@ public class FileUtils {
     }
 
     public static boolean fileValid(String path) {
-        if (path == null || path.equals(""))
+        if (path == null || path.isEmpty() || path.equals("None"))
             return true;
         if (path.startsWith("content://") || path.startsWith("/content/")) {
             int fd = get_fd(path);
@@ -558,7 +558,7 @@ public class FileUtils {
     }
 
     public static String getDirPathFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         String file = b.getString("currDir");
@@ -567,7 +567,7 @@ public class FileUtils {
 
 
     public static String getFilePathFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         String file = b.getString("file");
@@ -575,7 +575,7 @@ public class FileUtils {
     }
 
     public static FileType getFileTypeFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         FileType fileType = (FileType) b.getSerializable("fileType");

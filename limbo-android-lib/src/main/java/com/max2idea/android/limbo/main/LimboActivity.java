@@ -1542,7 +1542,7 @@ public class LimboActivity extends AppCompatActivity
         }
         String shared = machine.getSharedFolderPath();
         if (Config.enableSharedFolder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                && shared != null && !shared.isEmpty()
+                && shared != null && !shared.isEmpty() && !shared.equals("None")
                 && (shared.startsWith("content://") || !new File(shared).isDirectory()
                     || !new File(shared).canRead() || !new File(shared).canWrite())) {
             promptDiskReselection(FileType.SHARED_DIR, shared);
@@ -1554,7 +1554,7 @@ public class LimboActivity extends AppCompatActivity
     private void promptDiskReselection(FileType type, String path) {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.AccessDenied)
-                .setMessage(FileUtils.getFullPathFromDocumentFilePath(path) + "\n"
+                .setMessage((path.startsWith("content://") ? FileUtils.getFullPathFromDocumentFilePath(path) : path) + "\n"
                         + getString(R.string.PleaseReassingYourDiskFiles))
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     browseFileType = type;

@@ -41,7 +41,10 @@ download() {
       rm -rf "$tmp"
       return 1
     fi
-    mv "$tmp" "$work/src/$name"
+    if ! mv -T "$tmp" "$work/src/$name"; then
+      rm -rf "$tmp"
+      return 1
+    fi
   fi
 }
 cross="$work/android.ini"

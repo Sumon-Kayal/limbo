@@ -317,6 +317,11 @@ public class LimboFileManager extends ListActivity {
         }
         currdir = new File(lastDirectory);
         if (!currdir.isDirectory() || !currdir.exists()) {
+            if (sharedRoot != null) {
+                ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+                finish();
+                return;
+            }
             lastDirectory = Environment.getExternalStorageDirectory().getPath();
             currdir = new File(lastDirectory);
         }
@@ -383,7 +388,7 @@ public class LimboFileManager extends ListActivity {
 
         if (files != null) {
             for (File file1 : files) {
-                if (file1 != null) {
+                if (file1 != null && isWithinSharedRoot(file1)) {
                     if (file1.isFile() && filter(file1)
                     ) {
                         items.add(file1);
