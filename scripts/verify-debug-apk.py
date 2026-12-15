@@ -17,6 +17,10 @@ required = (
     "libpixman-1.so", "libSDL2.so", "libcompat-SDL2-ext.so", "liblimbo.so",
     "libcompat-SDL2-addons.so",
 )
+if require_saf:
+    # GLib, Pixman, libffi and slirp are statically linked into modern
+    # engines. SDL's private input glue is compiled into SDL2.
+    required = ("libSDL2.so", "liblimbo.so")
 with zipfile.ZipFile(apk) as archive:
     names = set(archive.namelist())
     prefix = f"lib/{abi}/"
@@ -36,4 +40,7 @@ with zipfile.ZipFile(apk) as archive:
     if require_saf and ("assets/LIMBO_SAF_TREE_ABI" not in names
                         or archive.read("assets/LIMBO_SAF_TREE_ABI") != b"1"):
         raise SystemExit("SAF test ABI marker is missing or invalid")
+    if require_saf and not any(n.startswith("assets/roms/") and n.endswith((".bin", ".rom", ".fd"))
+                               for n in names):
+        raise SystemExit("QEMU firmware missing")
     print("Required native libraries present. Device runtime testing is still required.")

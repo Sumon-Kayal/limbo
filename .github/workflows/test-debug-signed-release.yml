@@ -65,19 +65,30 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
-      - name: Verify complete native inputs and activate SAF test packaging
+      - name: Install native cross-build dependencies
+        run: |
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          if [ ! -f "$ndk/sources/android/cpufeatures/cpu-features.c" ]; then
+            sdkmanager 'ndk;28.2.13676358'
+            echo "ANDROID_CPUFEATURES_DIR=$ANDROID_HOME/ndk/28.2.13676358/sources/android/cpufeatures" >> "$GITHUB_ENV"
+          fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config ninja-build cmake meson python3-venv autoconf automake libtool gettext bison flex
+          python3 -m venv "$RUNNER_TEMP/limbo-engine"
+          "$RUNNER_TEMP/limbo-engine/bin/pip" install 'meson>=1.5,<2' ninja
+          echo "$RUNNER_TEMP/limbo-engine/bin" >> "$GITHUB_PATH"
+      - name: Build and validate the selected modern native package
         env:
           ABI: ${{ matrix.abi }}
           GUEST: ${{ matrix.guest }}
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
-          python3 scripts/prepare-saf-test-assets.py "$ABI" "$GUEST" "$RUNNER_TEMP/limbo-saf-assets"
+        run: bash scripts/build-modern-package.sh "$ABI" "$GUEST" "$RUNNER_TEMP/limbo-native"
       - name: Build selected debug-signed APK
         env:
           ABI: ${{ matrix.abi }}
           GUEST: ${{ matrix.guest }}
         run: |
-          bash gradlew --no-daemon "-PlimboHostAbi=$ABI" "-PlimboSafAssets=$RUNNER_TEMP/limbo-saf-assets" ":limbo-android-$GUEST:assembleDebug"
+          bash gradlew --no-daemon "-PlimboHostAbi=$ABI" "-PlimboNativeStage=$RUNNER_TEMP/limbo-native/package" ":limbo-android-$GUEST:assembleDebug"
       - name: Validate native contents and debug signature
         env:
           ABI: ${{ matrix.abi }}
