@@ -50,3 +50,7 @@ Run #9 passed Java compilation for all five modules with API 36, AGP 9.5.3, Grad
 - **Test Debug Signed Release** (`test-debug-signed-release.yml`): manual only. Choose the branch with GitHub's built-in workflow branch selector and choose host ABI and guest family (or all). Uses Android's generated debug signing key, not production credentials. Builds one APK per matrix pair, checks the signature, ZIP alignment and expected native files, then uploads a tar.gz containing APK and SHA-256 checksum (three days retention). The release job fails if native integration is incomplete; it does not publish an empty Java-only emulator. No public GitHub release or tag is created.
 
 GitHub manual dispatch and workflow-run triggers require the workflow to exist on the default branch. Native library integration is still incomplete, so debug artifact creation is not yet verified. No runtime features are introduced.
+
+### Node.js policy
+
+Install Node.js only in jobs that actually execute Node.js, npm or other Node-based project tooling. When required, use `actions/setup-node@v7` with `node-version: 'lts/*'` and `check-latest: true`. The current Java/native/Python workflows do not need a separate Node installation. JavaScript actions use their upstream-declared internal runner runtime, independent of setup-node.
