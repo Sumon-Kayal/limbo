@@ -18,3 +18,7 @@ See `native-modernization.properties`. The original QEMU 5.1.0 / 2.9.1 patches, 
 No build or device validation is claimed by this change.
 
 Scope: component versions and mandatory compatibility changes only. No feature additions, UI redesign, package changes, guest or host architecture changes, or unrelated refactoring.
+
+## Native dependency cross-compilation
+
+`bash scripts/build-native-dependencies.sh <abi>` cross-compiles libffi, PCRE2 (required by modern GLib), Pixman and GLib against NDK r28c/API 28 in an isolated prefix. The Android component workflow checks all four existing host ABIs and links a native probe against the upgraded libraries. This is a dependency migration build path, not an integrated emulator build. The QEMU and SDL Limbo-specific patches, JNI and native packaging remain to be ported; the legacy Makefile build continues to use its original native source versions. No runtime feature is added or removed. Source checksum pinning and CI/device validation remain outstanding.
