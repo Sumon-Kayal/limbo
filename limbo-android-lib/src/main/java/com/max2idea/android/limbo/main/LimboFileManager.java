@@ -107,7 +107,8 @@ public class LimboFileManager extends ListActivity {
         }
 
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP // device is old
-                || LimboSettingsManager.getEnableLegacyFileManager(activity) // app configuration ASF is disallowed
+                || (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R
+                    && LimboSettingsManager.getEnableLegacyFileManager(activity)) // legacy storage is unavailable on Android 11+
                 || fileType == FileType.SHARED_DIR //TODO: allow sd card access for SHARED DIR (called from c-jni and create the readdir() dirent structs)
         ) {
             LimboFileManager.promptLegacyStorageAccess(activity, fileType, requestCode, lastDir);
@@ -118,7 +119,11 @@ public class LimboFileManager extends ListActivity {
             } catch (Exception ex) {
                 Log.e(TAG, "Using Legacy File Manager due to exception :" + ex.getMessage());
                 //XXX; some device vendors don't have proper Android Storage Framework so we fallback to legacy file manager (sd card not supported)
-                LimboFileManager.promptLegacyStorageAccess(activity, fileType, requestCode, lastDir);
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                    LimboFileManager.promptLegacyStorageAccess(activity, fileType, requestCode, lastDir);
+                } else {
+                    ToastUtils.toastShort(activity, activity.getString(R.string.FeaturDisabled));
+                }
             }
         }
     }

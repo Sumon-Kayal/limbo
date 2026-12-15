@@ -11,8 +11,10 @@ See `native-modernization.properties`. The original QEMU 5.1.0 / 2.9.1 patches, 
 ## Remaining validation
 
 - Run Gradle configuration, Java compilation and lint on JDK 17.
-- Migrate scoped storage and foreground services before declaring target API 36 runtime compatibility.
+- The existing SAF picker is preferred for non-shared-folder selections on Android 11+, and the foreground service now declares its required type and immutable notification PendingIntent. Raw shared-folder access, legacy path migration, edge-to-edge insets and runtime behavior still require validation or compatibility work before declaring API 36 support.
 - Regenerate the Gradle wrapper and verify its distribution checksum.
 - Build and boot each guest; verify JNI loading, SDL lifecycle, storage, audio, networking, 4/16 KiB page sizes and VM configuration migration.
 
 No build or device validation is claimed by this change.
+
+Scope: component versions and mandatory compatibility changes only. No feature additions, UI redesign, package changes, guest or host architecture changes, or unrelated refactoring.
