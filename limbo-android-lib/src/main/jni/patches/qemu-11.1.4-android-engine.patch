@@ -1,0 +1,72 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -3,1 +3,1 @@
+-                          'b_staticpic=false', 'stdsplit=false', 'optimization=2', 'b_pie=true'] +
++                          'b_staticpic=true', 'stdsplit=false', 'optimization=2', 'b_pie=true'] +
+@@ -4452,8 +4452,20 @@
+-    emulator = executable(exe_name, exe['sources'],
+-               install: true,
+-               c_args: c_args,
+-               dependencies: arch_deps + exe['dependencies'],
+-               objects: lib.extract_all_objects(recursive: true),
+-               link_depends: [block_syms, qemu_syms],
+-               link_args: link_args,
+-               win_subsystem: exe['win_subsystem'])
++    if target.endswith('-softmmu') and cc.get_define('__ANDROID__') != ''
++      # Build a loadable engine as well as the standalone compile probe.
++      shared_library(exe_name, exe['sources'],
++                     install: false,
++                     c_args: c_args + ['-DLIMBO_ANDROID_ENGINE'],
++                     dependencies: arch_deps + exe['dependencies'],
++                     objects: lib.extract_all_objects(recursive: true),
++                     link_depends: [block_syms, qemu_syms],
++                     link_args: link_args + ['-Wl,-z,max-page-size=16384'],
++                     gnu_symbol_visibility: 'hidden',
++                     build_by_default: false)
++    endif
++    emulator = executable(exe_name, exe['sources'],
++               install: true,
++               c_args: c_args,
++               dependencies: arch_deps + exe['dependencies'],
++               objects: lib.extract_all_objects(recursive: true),
++               link_depends: [block_syms, qemu_syms],
++               link_args: link_args,
++               win_subsystem: exe['win_subsystem'])
+diff --git a/system/main.c b/system/main.c
+--- a/system/main.c
++++ b/system/main.c
+@@ -69,3 +69,30 @@
+-int main(int argc, char **argv)
+-{
+-    qemu_init(argc, argv);
++#ifdef LIMBO_ANDROID_ENGINE
++#include "system/runstate.h"
++
++/* Stable, version-specific interface for the Android loader. */
++__attribute__((visibility("default")))
++int limbo_qemu_run(int argc, char **argv)
++{
++    int status;
++    qemu_init(argc, argv);
++    status = qemu_main_loop();
++    qemu_cleanup(status);
++    bql_unlock();
++    replay_mutex_unlock();
++    return status;
++}
++
++__attribute__((visibility("default")))
++void limbo_qemu_request_stop(int restart)
++{
++    if (restart) {
++        qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
++    } else {
++        qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_UI);
++    }
++}
++#endif
++
++int main(int argc, char **argv)
++{
++    qemu_init(argc, argv);

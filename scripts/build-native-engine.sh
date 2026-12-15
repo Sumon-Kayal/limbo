@@ -28,16 +28,16 @@ fi
 bash "$root/scripts/fetch-native-sources.sh" "$work/upstream"
 sdl="$work/upstream/SDL2-$(version sdl2)"
 qemu="$work/upstream/qemu-$(version qemu)"
-# Apply the minimal Android build compatibility fix to the pinned release.
-android_patch="$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-android-shm.patch"
-if patch --batch --forward --fuzz=0 --dry-run -d "$qemu" -p1 < "$android_patch"; then
-  patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$android_patch"
-elif patch --batch --reverse --fuzz=0 --dry-run -d "$qemu" -p1 < "$android_patch"; then
-  echo "Android shared-memory patch already applied"
-else
-  echo "QEMU Android patch does not match pinned sources" >&2
-  exit 1
-fi
+# Recreate pristine QEMU patch inputs for repeatable upgrades and retries.
+# The tarball is kept in the download cache. Reuse other untouched sources.
+qemu_archive="$work/upstream/qemu-$(version qemu).tar.xz"
+for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c; do
+  tar -xOf "$qemu_archive" "qemu-$(version qemu)/$file" > "$qemu/$file.pristine"
+  mv "$qemu/$file.pristine" "$qemu/$file"
+done
+for suffix in android-shm android-statx android-engine; do
+  patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-$suffix.patch"
+done
 # SDL2 still expects the NDK's historic cpufeatures source. Keep the compiler
 # on r30; use a separate, explicit compatibility source directory if needed.
 cpufeatures="${ANDROID_CPUFEATURES_DIR:-$ndk/sources/android/cpufeatures}"
@@ -113,7 +113,7 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
   # Build the selected emulator targets, not unrelated upstream examples/tests.
   binaries=()
   for target in ${targets//,/ }; do
-    binaries+=("qemu-system-${target%-softmmu}")
+    binaries+=("qemu-system-${target%-softmmu}" "libqemu-system-${target%-softmmu}.so")
   done
   ninja -j "$jobs" "${binaries[@]}"
 )
@@ -121,5 +121,11 @@ for target in ${targets//,/ }; do
   binary="$work/qemu-build/qemu-system-${target%-softmmu}"
   test -f "$binary"
   verify_elf "$binary"
+  engine="$work/qemu-build/libqemu-system-${target%-softmmu}.so"
+  test -f "$engine"
+  verify_elf "$engine"
+  for symbol in limbo_qemu_run limbo_qemu_request_stop; do
+    "$toolchain/bin/llvm-nm" -D --defined-only "$engine" | awk -v name="$symbol" '$NF == name {found=1} END {exit !found}'
+  done
 done
-echo "Upstream cross-build only; Limbo JNI integration and APK packaging are separate."
+echo "Standalone and shared engine compile checks only; complete JNI integration and APK packaging remain separate."
