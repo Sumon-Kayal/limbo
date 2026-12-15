@@ -223,7 +223,23 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
     dlerror();
     limbo_run_t limbo_run = (limbo_run_t)dlsym(handle, "limbo_qemu_run");
     if (limbo_run != NULL && dlerror() == NULL) {
+        typedef int (*saf_init_t)(JNIEnv *, jclass);
+        typedef void (*saf_clear_t)(JNIEnv *);
+        saf_init_t saf_init = (saf_init_t)dlsym(handle, "limbo_saf_init");
+        saf_clear_t saf_clear = (saf_clear_t)dlsym(handle, "limbo_saf_clear");
+        if (saf_init && saf_clear) {
+            jclass bridge = (*env)->FindClass(env,
+                    "com/max2idea/android/limbo/files/SafTreeBridge");
+            if (!bridge || saf_init(env, bridge) != 0) {
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                if (bridge) (*env)->DeleteLocalRef(env, bridge);
+                LOGE("Could not initialize SAF bridge");
+                goto vm_finished;
+            }
+            (*env)->DeleteLocalRef(env, bridge);
+        }
         int status = limbo_run(argc, argv);
+        if (saf_init && saf_clear) saf_clear(env);
         if (status != 0) {
             LOGE("Modern QEMU exited with status %d", status);
         }

@@ -31,13 +31,15 @@ qemu="$work/upstream/qemu-$(version qemu)"
 # Recreate pristine QEMU patch inputs for repeatable upgrades and retries.
 # The tarball is kept in the download cache. Reuse other untouched sources.
 qemu_archive="$work/upstream/qemu-$(version qemu).tar.xz"
-for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c; do
+for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c block/meson.build block/vvfat.c; do
   tar -xOf "$qemu_archive" "qemu-$(version qemu)/$file" > "$qemu/$file.pristine"
   mv "$qemu/$file.pristine" "$qemu/$file"
 done
-for suffix in android-shm android-statx android-engine; do
+for suffix in android-shm android-statx android-engine android-saf; do
   patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-$suffix.patch"
 done
+cp "$root/limbo-android-lib/src/main/jni/modern/limbo-saf.c" "$qemu/block/limbo-saf.c"
+cp "$root/limbo-android-lib/src/main/jni/modern/limbo-saf.h" "$qemu/block/limbo-saf.h"
 # SDL2 still expects the NDK's historic cpufeatures source. Keep the compiler
 # on r30; use a separate, explicit compatibility source directory if needed.
 cpufeatures="${ANDROID_CPUFEATURES_DIR:-$ndk/sources/android/cpufeatures}"
@@ -124,7 +126,7 @@ for target in ${targets//,/ }; do
   engine="$work/qemu-build/libqemu-system-${target%-softmmu}.so"
   test -f "$engine"
   verify_elf "$engine"
-  for symbol in limbo_qemu_run limbo_qemu_request_stop; do
+  for symbol in limbo_qemu_run limbo_qemu_request_stop limbo_saf_init limbo_saf_clear; do
     "$toolchain/bin/llvm-nm" -D --defined-only "$engine" | awk -v name="$symbol" '$NF == name {found=1} END {exit !found}'
   done
 done
