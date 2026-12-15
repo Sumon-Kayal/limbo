@@ -23,9 +23,10 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
-      - name: Regenerate and validate Gradle wrapper
+      - name: Validate committed Gradle wrapper
         run: |
-          gradle --no-daemon wrapper --gradle-version 9.9.4 --distribution-type bin
+          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-9.9.4-wrapper.jar.sha256 -o "$RUNNER_TEMP/wrapper.sha256"
+          printf '%s  %s\n' "$(cat "$RUNNER_TEMP/wrapper.sha256")" gradle/wrapper/gradle-wrapper.jar | sha256sum --check
           bash gradlew --version
       - name: Compile Android Java modules (no native engine validation)
         run: bash gradlew --no-daemon :limbo-android-lib:compileDebugJavaWithJavac :limbo-android-x86:compileDebugJavaWithJavac :limbo-android-arm:compileDebugJavaWithJavac :limbo-android-ppc:compileDebugJavaWithJavac :limbo-android-sparc:compileDebugJavaWithJavac

@@ -47,7 +47,21 @@ cmake -S "$sdl" -B "$work/sdl-build" -G Ninja \
 cmake --build "$work/sdl-build" --parallel "$jobs"
 cmake --install "$work/sdl-build"
 test -f "$prefix/lib/libSDL2.so"
-"$toolchain/bin/llvm-readelf" -h -l "$prefix/lib/libSDL2.so"
+# Verify every ELF load segment is aligned to at least 16 KiB.
+verify_elf() {
+  local elf="$1" alignment
+  local -a aligns
+  "$toolchain/bin/llvm-readelf" -h -l "$elf"
+  mapfile -t aligns < <("$toolchain/bin/llvm-readelf" -W -l "$elf" | awk '$1 == "LOAD" {print $NF}')
+  (( ${#aligns[@]} > 0 ))
+  for alignment in "${aligns[@]}"; do
+    if (( alignment < 16384 )); then
+      echo "Invalid ELF segment alignment: $elf: $alignment" >&2
+      return 1
+    fi
+  done
+}
+verify_elf "$prefix/lib/libSDL2.so"
 # Create the compiler/binutils prefix expected by QEMU's configure.
 mkdir -p "$work/bin" "$work/qemu-build"
 for name in ar nm ranlib strip objcopy readelf objdump; do
@@ -78,6 +92,6 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
 for target in ${targets//,/ }; do
   binary="$work/qemu-build/qemu-system-${target%-softmmu}"
   test -f "$binary"
-  "$toolchain/bin/llvm-readelf" -h -l "$binary"
+  verify_elf "$binary"
 done
 echo "Upstream cross-build only; Limbo JNI integration and APK packaging are separate."

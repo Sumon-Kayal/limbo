@@ -122,4 +122,18 @@ EOF
 "$cc" -shared -fPIC -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
   "$work/probe.c" $(pkg-config --static --cflags --libs libffi pixman-1 glib-2.0) \
   -o "$work/liblimbo-dependency-probe.so"
-"$toolchain/bin/llvm-readelf" -h -l "$work/liblimbo-dependency-probe.so"
+# Verify every ELF load segment is aligned to at least 16 KiB.
+verify_elf() {
+  local elf="$1" alignment
+  local -a aligns
+  "$toolchain/bin/llvm-readelf" -h -l "$elf"
+  mapfile -t aligns < <("$toolchain/bin/llvm-readelf" -W -l "$elf" | awk '$1 == "LOAD" {print $NF}')
+  (( ${#aligns[@]} > 0 ))
+  for alignment in "${aligns[@]}"; do
+    if (( alignment < 16384 )); then
+      echo "Invalid ELF segment alignment: $elf: $alignment" >&2
+      return 1
+    fi
+  done
+}
+verify_elf "$work/liblimbo-dependency-probe.so"
