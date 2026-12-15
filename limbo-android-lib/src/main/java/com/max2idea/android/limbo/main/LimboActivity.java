@@ -1542,12 +1542,12 @@ public class LimboActivity extends AppCompatActivity
             }
         }
         String shared = machine.getSharedFolderPath();
-        if (Config.enableSharedFolder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        if (Config.enableSharedFolder
                 && shared != null && !shared.isEmpty() && !shared.equals("None")
                 && (shared.startsWith("content://")
                     ? !SafTreeBridge.isEnabled(this) || !SafTreeBridge.canAccess(shared)
-                    : !new File(shared).isDirectory() || !new File(shared).canRead()
-                        || !new File(shared).canWrite())) {
+                    : Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!new File(shared).isDirectory()
+                        || !new File(shared).canRead() || !new File(shared).canWrite()))) {
             promptDiskReselection(FileType.SHARED_DIR, shared);
             return false;
         }
@@ -1555,17 +1555,24 @@ public class LimboActivity extends AppCompatActivity
     }
 
     private void promptDiskReselection(FileType type, String path) {
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.AccessDenied)
-                .setMessage((path.startsWith("content://") ? FileUtils.getFullPathFromDocumentFilePath(path) : path) + "\n"
-                        + getString(R.string.PleaseReassingYourDiskFiles))
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    browseFileType = type;
-                    LimboFileManager.browse(this, type, type == FileType.SHARED_DIR
-                            ? Config.OPEN_SHARED_DIR_REQUEST_CODE : Config.OPEN_IMAGE_FILE_REQUEST_CODE);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        // Validation runs on the Start worker. Dialogs and picker launches
+        // must run on the UI thread and must not target a newly selected VM.
+        Machine requestedMachine = getMachine();
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || getMachine() != requestedMachine) return;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.AccessDenied)
+                    .setMessage((path.startsWith("content://") ? FileUtils.getFullPathFromDocumentFilePath(path) : path) + "\n"
+                            + getString(R.string.PleaseReassingYourDiskFiles))
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        if (getMachine() != requestedMachine) return;
+                        browseFileType = type;
+                        LimboFileManager.browse(this, type, type == FileType.SHARED_DIR
+                                ? Config.OPEN_SHARED_DIR_REQUEST_CODE : Config.OPEN_IMAGE_FILE_REQUEST_CODE);
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        });
     }
 
     private void onStopButton(boolean exitApp) {
