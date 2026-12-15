@@ -40,6 +40,10 @@ android {
     }
 
     sourceSets {
+        debug {
+            def safAssets = providers.gradleProperty('limboSafAssets').orNull
+            if (safAssets != null) assets.srcDir(safAssets)
+        }
         main {
             jniLibs.srcDirs = ['src/main/jniLibs']
         }

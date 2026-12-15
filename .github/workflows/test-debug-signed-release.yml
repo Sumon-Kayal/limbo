@@ -65,12 +65,19 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
+      - name: Verify complete native inputs and activate SAF test packaging
+        env:
+          ABI: ${{ matrix.abi }}
+          GUEST: ${{ matrix.guest }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          python3 scripts/prepare-saf-test-assets.py "$ABI" "$GUEST" "$RUNNER_TEMP/limbo-saf-assets"
       - name: Build selected debug-signed APK
         env:
           ABI: ${{ matrix.abi }}
           GUEST: ${{ matrix.guest }}
         run: |
-          bash gradlew --no-daemon "-PlimboHostAbi=$ABI" ":limbo-android-$GUEST:assembleDebug"
+          bash gradlew --no-daemon "-PlimboHostAbi=$ABI" "-PlimboSafAssets=$RUNNER_TEMP/limbo-saf-assets" ":limbo-android-$GUEST:assembleDebug"
       - name: Validate native contents and debug signature
         env:
           ABI: ${{ matrix.abi }}
@@ -85,7 +92,7 @@ jobs:
           apk="${apks[0]}"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk"
-          python3 scripts/verify-debug-apk.py "$apk" "$ABI" "$GUEST"
+          python3 scripts/verify-debug-apk.py "$apk" "$ABI" "$GUEST" --require-saf
           mkdir -p "dist"
           cp "$apk" "dist/Limbo-$GUEST-$ABI-debug.apk"
           (

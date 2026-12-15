@@ -4,7 +4,8 @@ import re
 import sys
 import zipfile
 
-apk, abi, guest = sys.argv[1:]
+apk, abi, guest = sys.argv[1:4]
+require_saf = '--require-saf' in sys.argv[4:]
 guests = {
     "x86": ("i386", "x86_64"),
     "arm": ("arm", "aarch64"),
@@ -32,4 +33,7 @@ with zipfile.ZipFile(apk) as archive:
         raise SystemExit("Native integration incomplete; refusing to publish APK: " + ", ".join(missing))
     if "assets/QEMU_VERSION" not in names:
         raise SystemExit("Native QEMU version asset is missing")
+    if require_saf and ("assets/LIMBO_SAF_TREE_ABI" not in names
+                        or archive.read("assets/LIMBO_SAF_TREE_ABI") != b"1"):
+        raise SystemExit("SAF test ABI marker is missing or invalid")
     print("Required native libraries present. Device runtime testing is still required.")
