@@ -6,7 +6,7 @@
 static JavaVM *vm;
 static jclass bridge_class;
 static jmethodID list_method, stat_method, open_method, mkdir_method;
-static jmethodID remove_method, rename_method;
+static jmethodID remove_method, rename_method, disk_method, resolution_method;
 
 struct LimboSafDir {
     DIR *local;
@@ -38,8 +38,10 @@ int limbo_saf_init(JNIEnv *env, jclass bridge)
     mkdir_method = (*env)->GetStaticMethodID(env, bridge_class, "mkdir", "([B)I");
     remove_method = (*env)->GetStaticMethodID(env, bridge_class, "remove", "([BZ)I");
     rename_method = (*env)->GetStaticMethodID(env, bridge_class, "rename", "([B[B)I");
+    disk_method = (*env)->GetStaticMethodID(env, bridge_class, "openDisk", "([BI)I");
+    resolution_method = (*env)->GetStaticMethodID(env, bridge_class, "resolution", "(II)V");
     if ((*env)->ExceptionCheck(env) || !list_method || !stat_method ||
-        !open_method || !mkdir_method || !remove_method || !rename_method) {
+        !open_method || !mkdir_method || !remove_method || !rename_method || !disk_method || !resolution_method) {
         (*env)->ExceptionClear(env);
         limbo_saf_clear(env);
         return -1;
@@ -362,4 +364,36 @@ int limbo_saf_rename(const char *from, const char *to)
         return -1;
     }
     return ret;
+}
+
+/* Open a separately selected disk URI, not a child of a shared tree. */
+int limbo_saf_open_disk(const char *path, int flags);
+int limbo_saf_open_disk(const char *path, int flags)
+{
+    Call call;
+    JNIEnv *env;
+    jbyteArray arg;
+    int ret;
+    if (!begin(&call)) return -1;
+    env = call.env;
+    arg = path_arg(env, path);
+    ret = arg ? (*env)->CallStaticIntMethod(env, bridge_class, disk_method, arg, (jint)flags) : -ENOMEM;
+    if (!finish(&call)) return -1;
+    if (ret < 0) { errno = -ret; return -1; }
+    if (fcntl(ret, F_SETFD, FD_CLOEXEC) < 0) {
+        int saved = errno;
+        close(ret);
+        errno = saved;
+        return -1;
+    }
+    return ret;
+}
+
+void limbo_saf_resolution(int width, int height);
+void limbo_saf_resolution(int width, int height)
+{
+    Call call;
+    if (!begin(&call)) return;
+    (*call.env)->CallStaticVoidMethod(call.env, bridge_class, resolution_method, (jint)width, (jint)height);
+    finish(&call);
 }

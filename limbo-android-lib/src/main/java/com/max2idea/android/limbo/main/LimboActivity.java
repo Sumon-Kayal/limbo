@@ -1176,6 +1176,15 @@ public class LimboActivity extends AppCompatActivity
     public void setupNativeLibs() {
         if (libLoaded)
             return;
+        // Modern APKs link GLib/Pixman/libffi into QEMU and compile the
+        // input JNI extensions into SDL2, instead of loading legacy shims.
+        if (SafTreeBridge.isEnabled(this)) {
+            System.loadLibrary("SDL2");
+            System.loadLibrary("limbo");
+            // Load QEMU only in VMExecutor so the loader controls its lifecycle.
+            libLoaded = true;
+            return;
+        }
         //Compatibility lib
         System.loadLibrary("compat-limbo");
 

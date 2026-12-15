@@ -31,11 +31,11 @@ qemu="$work/upstream/qemu-$(version qemu)"
 # Recreate pristine QEMU patch inputs for repeatable upgrades and retries.
 # The tarball is kept in the download cache. Reuse other untouched sources.
 qemu_archive="$work/upstream/qemu-$(version qemu).tar.xz"
-for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c block/meson.build block/vvfat.c; do
+for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c block/meson.build block/vvfat.c util/osdep.c include/ui/console.h ui/console.c ui/sdl2.c ui/vnc.c hw/display/vga.c audio/audio.c ui/sdl2-2d.c; do
   tar -xOf "$qemu_archive" "qemu-$(version qemu)/$file" > "$qemu/$file.pristine"
   mv "$qemu/$file.pristine" "$qemu/$file"
 done
-for suffix in android-shm android-statx android-engine android-saf; do
+for suffix in android-shm android-statx android-engine android-saf android-ui android-disk; do
   patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-$suffix.patch"
 done
 cp "$root/limbo-android-lib/src/main/jni/modern/limbo-saf.c" "$qemu/block/limbo-saf.c"
@@ -61,6 +61,16 @@ if anchor not in original:
 Path(dest).write_text(original.replace(anchor, cpu))
 PY
 rm "$sdl/CMakeLists.txt.pristine"
+# Keep Limbo input JNI inside SDL2; these functions use private SDL interfaces.
+cat >> "$sdl/CMakeLists.txt" <<EOF
+if(ANDROID AND TARGET SDL2)
+  target_sources(SDL2 PRIVATE
+    "$root/limbo-android-lib/src/main/jni/compat/sdl-extensions/SDL_limbomouse.c"
+    "$root/limbo-android-lib/src/main/jni/compat/sdl-extensions/SDL_limboscreen.c"
+    "$root/limbo-android-lib/src/main/jni/modern/limbo-sdl-audio.c")
+  target_include_directories(SDL2 PRIVATE "$sdl" "$sdl/src" "$sdl/include")
+endif()
+EOF
 jobs="${BUILD_THREADS:-$(nproc)}"
 cmake -S "$sdl" -B "$work/sdl-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
@@ -101,7 +111,7 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
     --cross-prefix="$work/bin/android-" --host-cc=gcc \
     --cc="$toolchain/bin/${triple}${api}-clang" \
     --cxx="$toolchain/bin/${triple}${api}-clang++" --cpu="$cpu" \
-    --target-list="$targets" --enable-download \
+    --target-list="$targets" --enable-download -Dslirp:default_library=static \
     --disable-docs --disable-tools --disable-guest-agent \
     --disable-gtk --disable-opengl --disable-curses --disable-spice \
     --disable-kvm --enable-tcg --enable-sdl --enable-vnc \
@@ -110,7 +120,7 @@ unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
     --disable-linux-aio --disable-linux-io-uring --disable-seccomp \
     --disable-vhost-net --disable-vhost-user --disable-virtfs \
     --disable-gnutls --disable-nettle --disable-capstone \
-    --extra-cflags="-I$prefix/include -fPIC" \
+    --extra-cflags="-I$prefix/include -fPIC -D__LIMBO__" \
     --extra-ldflags="-L$prefix/lib -Wl,-z,max-page-size=16384 -llog"
   # Build the selected emulator targets, not unrelated upstream examples/tests.
   binaries=()
@@ -131,4 +141,5 @@ for target in ${targets//,/ }; do
   done
 done
 bash "$root/scripts/verify-modern-engine.sh" "$work/qemu-build" "$targets"
-echo "Standalone and shared engine compile checks only; complete JNI integration and APK packaging remain separate."
+bash "$root/scripts/build-modern-loader.sh" "$abi" "$work"
+echo "Modern shared engine and JNI loader compile checks passed; APK and runtime testing remain required."

@@ -30,6 +30,9 @@
 #include <dlfcn.h>
 #include "vm-executor-jni.h"
 #include "limbo_compat.h"
+#ifdef LIMBO_MODERN_LOADER
+void clear_jni(JNIEnv *env);
+#endif
 
 #define MSG_BUFSIZE 1024
 #define MAX_STRING_LEN 1024
@@ -69,6 +72,11 @@ void setup_jni(JNIEnv* env, jobject thiz, jstring storage_dir, jstring base_dir)
 
 	jclass c = (*env)->GetObjectClass(env, thiz);
 	set_jni(env, thiz, c, storage_dir_str, base_dir_str);
+#ifdef LIMBO_MODERN_LOADER
+    if (storage_dir_str) (*env)->ReleaseStringUTFChars(env, storage_dir, storage_dir_str);
+    if (base_dir_str) (*env)->ReleaseStringUTFChars(env, base_dir, base_dir_str);
+    (*env)->DeleteLocalRef(env, c);
+#endif
 }
 
 int get_qemu_var(JNIEnv* env, jobject thiz, const char * var) {
@@ -194,6 +202,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         argv[i] = (char *) malloc(length * sizeof(char));
 		strcpy(argv[i], param_str);
 		(*env)->ReleaseStringUTFChars(env, string, param_str);
+        (*env)->DeleteLocalRef(env, string);
 	}
 
 	//XXX: Do not remove
@@ -215,9 +224,14 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 	}
 
 	if (!handle) {
-		sprintf(res_msg, "Error opening lib: %s :%s", lib_path_str, dlerror());
-		LOGV("%s", res_msg);
-		return (*env)->NewStringUTF(env, res_msg);
+		snprintf(res_msg, sizeof(res_msg), "Error opening lib: %s", lib_path_str ? lib_path_str : "(null)");
+        LOGE("%s", res_msg);
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+        if (lib_filename_str) (*env)->ReleaseStringUTFChars(env, lib_filename, lib_filename_str);
+        if (lib_path_str) (*env)->ReleaseStringUTFChars(env, lib_path, lib_path_str);
+        started = 0;
+        return (*env)->NewStringUTF(env, res_msg);
 	}
 
 	setup_jni(env, thiz, storage_dir, base_dir);
@@ -300,6 +314,9 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 	}
 
 vm_finished:
+#ifdef LIMBO_MODERN_LOADER
+    clear_jni(env);
+#endif
 	for (int i = 0; i < argc; i++) free(argv[i]);
 	free(argv);
 	if (lib_filename_str) (*env)->ReleaseStringUTFChars(env, lib_filename, lib_filename_str);

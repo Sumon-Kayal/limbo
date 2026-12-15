@@ -228,6 +228,43 @@ public final class SafTreeBridge {
         }
     }
 
+    public static void resolution(int width, int height) {
+        com.max2idea.android.limbo.jni.VMExecutor.onVMResolutionChanged(width, height);
+    }
+
+    /** Transfer ownership of a seekable disk fd to QEMU. Never create an
+     * arbitrary URI or pretend that an unavailable direct-I/O mode works. */
+    public static int openDisk(byte[] path, int flags) {
+        try {
+            String decoded = FileUtils.decodeDocumentFilePath(new String(path, StandardCharsets.UTF_8));
+            if (!decoded.startsWith("content://")) throw new FsError(OsConstants.EINVAL);
+            Uri uri = Uri.parse(decoded);
+            boolean write = (flags & OsConstants.O_ACCMODE) != OsConstants.O_RDONLY;
+            if ((flags & (OsConstants.O_EXCL | OsConstants.O_DIRECTORY)) != 0)
+                throw new FsError(OsConstants.EINVAL);
+            boolean granted = false;
+            for (UriPermission grant : context().getContentResolver().getPersistedUriPermissions()) {
+                if (grant.getUri().equals(uri) && grant.isReadPermission()
+                        && (!write || grant.isWritePermission())) {
+                    granted = true;
+                    break;
+                }
+            }
+            if (!granted) throw new FsError(OsConstants.EACCES);
+            try (ParcelFileDescriptor fd = context().getContentResolver().openFileDescriptor(uri, write ? "rw" : "r")) {
+                if (fd == null) throw new FsError(OsConstants.EIO);
+                Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET);
+                if (write && (flags & OsConstants.O_TRUNC) != 0)
+                    Os.ftruncate(fd.getFileDescriptor(), 0);
+                if (write && (flags & OsConstants.O_APPEND) != 0) {
+                    int previous = Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_GETFL, 0);
+                    Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_SETFL, previous | OsConstants.O_APPEND);
+                }
+                return fd.detachFd();
+            }
+        } catch (Exception e) { return -errno(e); }
+    }
+
     public static int open(byte[] path, int flags) {
         try {
             Path p = new Path(path);
