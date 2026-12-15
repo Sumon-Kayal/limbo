@@ -36,7 +36,14 @@ diff --git a/meson.build b/meson.build
 diff --git a/system/main.c b/system/main.c
 --- a/system/main.c
 +++ b/system/main.c
-@@ -69,3 +69,30 @@
+@@ -37,1 +37,6 @@
++#ifdef __ANDROID__
++/* Limbo owns the Android lifecycle; SDL must not rename the ELF entry. */
++#define SDL_MAIN_HANDLED
++#endif
++
+ #include <SDL.h>
+@@ -69,3 +74,30 @@
 -int main(int argc, char **argv)
 -{
 -    qemu_init(argc, argv);
