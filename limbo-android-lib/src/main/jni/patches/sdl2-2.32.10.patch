@@ -1,0 +1,203 @@
+diff --git a/Android.mk b/Android.mk
+--- a/Android.mk
++++ b/Android.mk
+@@ -60,7 +60,10 @@
+ 	$(wildcard $(LOCAL_PATH)/src/video/yuv2rgb/*.c) \
+ 	$(wildcard $(LOCAL_PATH)/src/test/*.c))
+ 
+-LOCAL_CFLAGS += -DGL_GLEXT_PROTOTYPES
++LOCAL_CFLAGS += -DGL_GLEXT_PROTOTYPES -D__LIMBO__
++ifeq ($(USE_AAUDIO),true)
++LOCAL_CFLAGS += -D__ENABLE_AAUDIO__
++endif
+ LOCAL_CFLAGS += \
+ 	-Wall -Wextra \
+ 	-Wdocumentation \
+diff --git a/src/events/SDL_mouse.c b/src/events/SDL_mouse.c
+--- a/src/events/SDL_mouse.c
++++ b/src/events/SDL_mouse.c
+@@ -1103,14 +1103,20 @@
+     }
+ }
+ 
+-void SDL_WarpMouseInWindow(SDL_Window *window, int x, int y)
+-{
+-    SDL_PerformWarpMouseInWindow(window, x, y, SDL_FALSE);
++void SDL_WarpMouseInWindow(SDL_Window *window, int x, int y)
++{
++#ifdef __LIMBO__
++    return;
++#endif
++    SDL_PerformWarpMouseInWindow(window, x, y, SDL_FALSE);
+ }
+ 
+-int SDL_WarpMouseGlobal(int x, int y)
+-{
+-    SDL_Mouse *mouse = SDL_GetMouse();
++int SDL_WarpMouseGlobal(int x, int y)
++{
++#ifdef __LIMBO__
++    return 0;
++#endif
++    SDL_Mouse *mouse = SDL_GetMouse();
+ 
+     if (mouse->WarpMouseGlobal) {
+         return mouse->WarpMouseGlobal(x, y);
+diff --git a/src/core/android/SDL_android.c b/src/core/android/SDL_android.c
+--- a/src/core/android/SDL_android.c
++++ b/src/core/android/SDL_android.c
+@@ -1526,7 +1526,72 @@
+     }
+ }
+ 
+-int Android_JNI_OpenAudioDevice(int iscapture, int device_id, SDL_AudioSpec *spec)
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++#include <dlfcn.h>
++int enableAaudio = 0;
++static int limbo_aaudio_active = 0;
++typedef void (*createAAudioDevice_t)(int, int, int);
++createAAudioDevice_t createAAudioDevice = NULL;
++typedef void (*destroyAaudioDevice_t)(void);
++destroyAaudioDevice_t destroyAaudioDevice = NULL;
++typedef void (*writeAaudio_t)(void);
++writeAaudio_t writeAaudio = NULL;
++typedef void* (*getAaudioBuffer_t)(void);
++getAaudioBuffer_t getAaudioBuffer = NULL;
++void *ldhandle = NULL;
++const char *aaudioLib = NULL;
++const char *aaudioLibPath = NULL;
++const char *dlsym_error = NULL;
++
++static void* limbo_load_audio_lib(void) {
++    dlerror();
++    void* handle = dlopen(aaudioLib, RTLD_LAZY);
++    if(handle == NULL) {
++        printf("trying loading with full path: %s\n", aaudioLibPath);
++        handle = dlopen(aaudioLibPath, RTLD_LAZY);
++    }
++    dlsym_error = dlerror();
++    if (dlsym_error) {
++            printf("Cannot load library %s: %s\n", aaudioLib, dlsym_error);
++            return NULL;
++    }
++    return handle;
++}
++
++static void* limbo_load_audio_symbol(const char *sym) {
++        dlerror();
++        void *sym_func = dlsym(ldhandle, sym);
++        dlsym_error = dlerror();
++        if (dlsym_error) {
++            SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "Cannot load symbol %s: %s", sym, dlsym_error);
++            return NULL;
++        }
++        return sym_func;
++}
++
++static void limbo_load_audio_symbols(void) {
++    createAAudioDevice = (createAAudioDevice_t) limbo_load_audio_symbol("createAAudioDevice");
++    destroyAaudioDevice = (destroyAaudioDevice_t) limbo_load_audio_symbol("destroyAaudioDevice");
++    writeAaudio = (writeAaudio_t) limbo_load_audio_symbol("writeAaudio");
++    getAaudioBuffer = (getAaudioBuffer_t) limbo_load_audio_symbol("getAaudioBuffer");
++}
++
++JNIEXPORT void JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_nativeEnableAaudio(
++        JNIEnv* env, jobject thiz, 
++        int value, jstring aaudioLibName, jstring aaudioLibFullpath) {
++    printf("set enable aaudio: %d\n", value);
++    if (aaudioLibName != NULL)
++        aaudioLib = (*env)->GetStringUTFChars(env, aaudioLibName, 0);
++
++    if (aaudioLibFullpath != NULL)
++        aaudioLibPath = (*env)->GetStringUTFChars(env, aaudioLibFullpath, 0);
++    
++    enableAaudio = value;
++}
++
++#endif // LIMBO
++
++int Android_JNI_OpenAudioDevice(int iscapture, int device_id, SDL_AudioSpec *spec)
+ {
+     int audioformat;
+     jobject jbufobj = NULL;
+@@ -1536,7 +1601,22 @@
+ 
+     JNIEnv *env = Android_JNI_GetEnv();
+ 
+-    switch (spec->format) {
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if (!iscapture && enableAaudio && spec->format == AUDIO_S16) {
++        ldhandle = limbo_load_audio_lib();
++        if (ldhandle) {
++            limbo_load_audio_symbols();
++            if (createAAudioDevice && destroyAaudioDevice && writeAaudio && getAaudioBuffer) {
++                createAAudioDevice(spec->freq, spec->channels, spec->samples);
++                if (getAaudioBuffer()) {
++                    limbo_aaudio_active = 1;
++                    return 0;
++                }
++            }
++        }
++    }
++#endif
++    switch (spec->format) {
+     case AUDIO_U8:
+         audioformat = ENCODING_PCM_8BIT;
+         break;
+@@ -1687,14 +1767,30 @@
+     return 0;
+ }
+ 
+-void *Android_JNI_GetAudioBuffer(void)
+-{
+-    return audioBufferPinned;
++void *Android_JNI_GetAudioBuffer(void)
++{
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if (limbo_aaudio_active) {
++        return getAaudioBuffer();
++    }
++#endif
++    return audioBufferPinned;
+ }
+ 
+-void Android_JNI_WriteAudioBuffer(void)
+-{
+-    JNIEnv *env = Android_JNI_GetEnv();
++void Android_JNI_WriteAudioBuffer(void)
++{
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if (limbo_aaudio_active) {
++        writeAaudio();
++        return;
++    }
++#endif
++#ifdef __LIMBO__
++    if (!audioBufferPinned) {
++        return;
++    }
++#endif
++    JNIEnv *env = Android_JNI_GetEnv();
+ 
+     switch (audioBufferFormat) {
+     case ENCODING_PCM_8BIT:
+@@ -1805,9 +1901,16 @@
+ #endif
+ }
+ 
+-void Android_JNI_CloseAudioDevice(const int iscapture)
+-{
+-    JNIEnv *env = Android_JNI_GetEnv();
++void Android_JNI_CloseAudioDevice(const int iscapture)
++{
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if (!iscapture && limbo_aaudio_active) {
++        destroyAaudioDevice();
++        limbo_aaudio_active = 0;
++        return;
++    }
++#endif
++    JNIEnv *env = Android_JNI_GetEnv();
+ 
+     if (iscapture) {
+         (*env)->CallStaticVoidMethod(env, mAudioManagerClass, midCaptureClose);

@@ -47,3 +47,11 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Cross-compile updated dependency libraries
         run: bash scripts/build-native-dependencies.sh "${{ matrix.abi }}"
+
+  upstream-patch-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify modern native patches apply to pinned upstream releases
+        run: bash scripts/check-native-patches.sh
