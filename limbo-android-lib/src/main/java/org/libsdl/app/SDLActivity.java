@@ -308,6 +308,7 @@ public class SDLActivity
         //XXX: don't stop the sdl running
         if(SDLActivity.mSuspendOnly) {
             Thread currSDLThread = mSDLThread;
+            SDLAudioManager.release(this);
             SDLActivity.initialize();
             SDLActivity.mExitCalledFromJava = true;
             if(currSDLThread!=null)
@@ -329,7 +330,8 @@ public class SDLActivity
 
         // Send a quit message to the application
         SDLActivity.mExitCalledFromJava = true;
-        SDLActivity.nativeSendQuit();
+        if (hasModernSDL()) SDLActivity.nativeSendQuit();
+        else SDLActivity.nativeQuit();
 
         // Now wait for the SDL thread to quit
         if (SDLActivity.mSDLThread != null) {
@@ -343,7 +345,8 @@ public class SDLActivity
             //Log.v(TAG, "Finished waiting for SDL thread");
         }
 
-        SDLActivity.nativeQuit();
+        if (hasModernSDL()) SDLActivity.nativeQuit();
+        SDLAudioManager.release(this);
         super.onDestroy();
 
         // Reset everything in case the user re opens the app
@@ -787,16 +790,23 @@ public class SDLActivity
         catch (UnsatisfiedLinkError e) { return false; }
     }
 
-    public static void onNativeResize(int x, int y, int format, float rate) {
-        nativeSetScreenResolution(x, y, x, y, rate);
-        onNativeResize();
+    public static native void onNativeResize(int x, int y, int format, float rate);
+    public static void sendNativeResize(int x, int y, int format, float rate) {
+        if (hasModernSDL()) {
+            nativeSetScreenResolution(x, y, x, y, rate);
+            onNativeResize();
+        } else {
+            onNativeResize(x, y, format, rate);
+        }
     }
     public static native void onNativeKeyDown(int keycode);
     public static native void onNativeKeyUp(int keycode);
     public static native void onNativeKeyboardFocusLost();
     public static native void onNativeMouse(int button, int action, float x, float y, boolean relative);
-    public static void onNativeMouse(int button, int action, float x, float y) {
-        onNativeMouse(button, action, x, y, false);
+    public static native void onNativeMouse(int button, int action, float x, float y);
+    public static void sendNativeMouse(int button, int action, float x, float y) {
+        if (hasModernSDL()) onNativeMouse(button, action, x, y, false);
+        else onNativeMouse(button, action, x, y);
     }
     public static native void onNativeTouch(int touchDevId, int pointerFingerId,
                                             int action, float x,
@@ -1436,7 +1446,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     public void surfaceCreated(SurfaceHolder holder) {
         Log.v("SDL", "surfaceCreated()");
         holder.setType(SurfaceHolder.SURFACE_TYPE_GPU);
-        SDLActivity.onNativeSurfaceCreated();
+        if (SDLActivity.hasModernSDL()) SDLActivity.onNativeSurfaceCreated();
     }
 
     // Called when we lose the surface
@@ -1505,7 +1515,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         mWidth = width;
         mHeight = height;
-        SDLActivity.onNativeResize(width, height, sdlFormat, mDisplay.getRefreshRate());
+        SDLActivity.sendNativeResize(width, height, sdlFormat, mDisplay.getRefreshRate());
         Log.v("SDL", "Window size: " + width + "x" + height);
 
 
@@ -1632,7 +1642,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                     mouseButton = 1;    // oh well.
                 }
             }
-            SDLActivity.onNativeMouse(mouseButton, action, event.getX(0), event.getY(0));
+            SDLActivity.sendNativeMouse(mouseButton, action, event.getX(0), event.getY(0));
         } else {
             switch(action) {
                 case MotionEvent.ACTION_MOVE:
@@ -1862,7 +1872,7 @@ class SDLInputConnection extends BaseInputConnection {
     @Override
     public boolean setComposingText(CharSequence text, int newCursorPosition) {
 
-        // SDL 2.32 commits finalized text through nativeCommitText.
+        if (!SDLActivity.hasModernSDL()) nativeSetComposingText(text.toString(), newCursorPosition);
 
         return super.setComposingText(text, newCursorPosition);
     }
@@ -1870,6 +1880,7 @@ class SDLInputConnection extends BaseInputConnection {
     public static native void nativeCommitText(String text, int newCursorPosition);
 
     public static native void nativeGenerateScancodeForUnichar(char c);
+    public native void nativeSetComposingText(String text, int newCursorPosition);
 
 
 

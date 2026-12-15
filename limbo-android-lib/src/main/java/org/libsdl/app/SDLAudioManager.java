@@ -23,8 +23,10 @@ public class SDLAudioManager {
     private static final int[] NO_DEVICES = {};
 
     private static AudioDeviceCallback mAudioDeviceCallback;
+    private static AudioManager registeredAudioManager;
 
-    public static void initialize() {
+    public static synchronized void initialize() {
+        unregisterAudioDeviceCallback(mContext);
         mAudioTrack = null;
         mAudioRecord = null;
         mAudioDeviceCallback = null;
@@ -34,25 +36,26 @@ public class SDLAudioManager {
             mAudioDeviceCallback = new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                    Arrays.stream(addedDevices).forEach(deviceInfo -> addAudioDevice(deviceInfo.isSink(), deviceInfo.getId()));
+                    Arrays.stream(addedDevices).forEach(deviceInfo -> addAudioDevice(deviceInfo.isSource(), deviceInfo.getId()));
                 }
 
                 @Override
                 public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                    Arrays.stream(removedDevices).forEach(deviceInfo -> removeAudioDevice(deviceInfo.isSink(), deviceInfo.getId()));
+                    Arrays.stream(removedDevices).forEach(deviceInfo -> removeAudioDevice(deviceInfo.isSource(), deviceInfo.getId()));
                 }
             };
         }
     }
 
-    public static void setContext(Context context) {
-        mContext = context;
+    public static synchronized void setContext(Context context) {
+        unregisterAudioDeviceCallback(mContext);
+        mContext = context == null ? null : context.getApplicationContext();
         if (context != null) {
             registerAudioDeviceCallback();
         }
     }
 
-    public static void release(Context context) {
+    public static synchronized void release(Context context) {
         unregisterAudioDeviceCallback(context);
     }
 
@@ -309,14 +312,17 @@ public class SDLAudioManager {
     private static void registerAudioDeviceCallback() {
         if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
             AudioManager audioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-            audioManager.registerAudioDeviceCallback(mAudioDeviceCallback, null);
+            if (audioManager != null && mAudioDeviceCallback != null) {
+                audioManager.registerAudioDeviceCallback(mAudioDeviceCallback, null);
+                registeredAudioManager = audioManager;
+            }
         }
     }
 
     private static void unregisterAudioDeviceCallback(Context context) {
-        if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
-            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-            audioManager.unregisterAudioDeviceCallback(mAudioDeviceCallback);
+        if (registeredAudioManager != null && mAudioDeviceCallback != null) {
+            registeredAudioManager.unregisterAudioDeviceCallback(mAudioDeviceCallback);
+            registeredAudioManager = null;
         }
     }
 

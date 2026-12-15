@@ -10,16 +10,17 @@ targets="${2:-x86_64-softmmu}"
 api="$(version androidApi)"
 case "$abi" in
   arm64-v8a) triple=aarch64-linux-android; cpu=aarch64 ;;
-  armeabi-v7a) triple=armv7a-linux-androideabi; cpu=arm ;;
-  x86) triple=i686-linux-android; cpu=i386 ;;
+  armeabi-v7a|x86) echo "QEMU 11.1.4 requires a 64-bit host" >&2; exit 2 ;;
   x86_64) triple=x86_64-linux-android; cpu=x86_64 ;;
   *) echo "Unknown ABI: $abi" >&2; exit 2 ;;
 esac
 ndk="$(cd "$ANDROID_NDK_HOME" && pwd)"
 toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
-work="${NATIVE_BUILD_DIR:-$root/build/native-modern/$abi-$(version ndk)-$(version glib)-$(version libffi)-$(version pixman)-$(version pcre2)}"
+work="${NATIVE_BUILD_DIR:-$root/build/native-modern/$abi-qemu$(version qemu)-sdl$(version sdl2)-api$(version androidApi)-$(version ndk)-$(version glib)-$(version libffi)-$(version pixman)-$(version pcre2)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
+exec 9>"$work/.engine.lock"
+flock -n 9 || { echo "Native engine build already running in $work" >&2; exit 1; }
 export NATIVE_BUILD_DIR="$work"
 prefix="$work/prefix"
 if [[ ! -f "$prefix/lib/pkgconfig/glib-2.0.pc" ]]; then

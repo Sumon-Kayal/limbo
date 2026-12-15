@@ -1,0 +1,13 @@
+# Algorithm, exact release archive, pinned digest. Sources below each entry.
+sha256 qemu-11.1.4.tar.xz 2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458
+# https://dev.freshports.org/emulators/qemu/
+sha256 SDL2-2.32.10.tar.gz 5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+# https://lists.buildroot.org/pipermail/buildroot/2025-September/787331.html
+sha256 glib-2.90.2.tar.xz edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+# https://download.gnome.org/sources/glib/2.90/glib-2.90.2.sha256sum
+sha256 libffi-3.8.1.tar.gz 81e879c094cc5ec3186c48510c6385ac6b3e866192e8bc71a35245703757ee40
+# https://www.freshports.org/devel/libffi/?branch=2016Q4
+sha512 pixman-0.46.4.tar.gz 10ddb88b51f5456c440d77a7b4230600b099e818378a9b55f715bbe5ec3d9f1e9da2124d28a2bd3377f1ab20af87e0ec4fa9dadaa20a2f1f880dd2dc7f27ca6c
+# https://www.mail-archive.com/pixman@lists.freedesktop.org/msg04824.html
+sha256 pcre2-10.50.tar.bz2 7fab184d17d8f24f52deb4eb3782af7484541913cbc75295c5d292b1cf9e1a1d
+# https://fossies.org/linux/misc/pcre2-10.50.tar.bz2/

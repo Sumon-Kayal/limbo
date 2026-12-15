@@ -20,9 +20,11 @@ toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
 cc="$toolchain/bin/${triple}${api}-clang"
 cxx="$toolchain/bin/${triple}${api}-clang++"
 test -x "$cc"
-work="${NATIVE_BUILD_DIR:-$root/build/native-modern/$abi-$(version ndk)-$(version glib)-$(version libffi)-$(version pixman)-$(version pcre2)}"
+work="${NATIVE_BUILD_DIR:-$root/build/native-modern/$abi-api$(version androidApi)-$(version ndk)-$(version glib)-$(version libffi)-$(version pixman)-$(version pcre2)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
+exec 8>"$work/.dependencies.lock"
+flock -n 8 || { echo "Dependency build already running in $work" >&2; exit 1; }
 prefix="$work/prefix"
 mkdir -p "$prefix" "$work/src" "$work/downloads"
 jobs="${BUILD_THREADS:-$(nproc)}"
@@ -32,8 +34,10 @@ download() {
   local url="$1" name="$2" archive="$work/downloads/${1##*/}"
   if [[ ! -f "$archive" ]]; then
     curl --fail --location --retry 3 --proto '=https' "$url" -o "$archive.part"
+    bash "$root/scripts/verify-source-archive.sh" "$archive.part" "${url##*/}"
     mv "$archive.part" "$archive"
   fi
+  bash "$root/scripts/verify-source-archive.sh" "$archive" "${url##*/}"
   if [[ ! -d "$work/src/$name" ]]; then
     local tmp
     tmp="$(mktemp -d "$work/src/.$name.XXXXXX")"
@@ -76,7 +80,7 @@ pcre2="$(version pcre2)"
 download "https://github.com/libffi/libffi/releases/download/v$ffi/libffi-$ffi.tar.gz" libffi
 download "https://www.cairographics.org/releases/pixman-$pixman.tar.gz" pixman
 download "https://download.gnome.org/sources/glib/${glib%.*}/glib-$glib.tar.xz" glib
-download "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$pcre2/pcre2-$pcre2.tar.gz" pcre2
+download "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$pcre2/pcre2-$pcre2.tar.bz2" pcre2
 autotools() {
   local name="$1"; shift
   mkdir -p "$work/$name-build"
