@@ -3,13 +3,12 @@
 buildscript {
     repositories {
         // Android build tooling is published in Google Maven, not Central.
-        exclusiveContent {
-            forRepository { google() }
-            filter {
-                includeGroupByRegex('com[.]android[.]tools([.].*)?')
+        google()
+        mavenCentral {
+            content {
+                excludeGroupByRegex('com[.]android[.]tools([.].*)?')
             }
         }
-        mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.5.3'
