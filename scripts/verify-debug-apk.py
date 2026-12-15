@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Fail closed when the selected emulator native libraries are missing."""
+import re
+import sys
+import zipfile
+
+apk, abi, guest = sys.argv[1:]
+guests = {
+    "x86": ("i386", "x86_64"),
+    "arm": ("arm", "aarch64"),
+    "ppc": ("ppc", "ppc64"),
+    "sparc": ("sparc", "sparc64"),
+}
+required = (
+    "libcompat-limbo.so", "libcompat-musl.so", "libglib-2.0.so",
+    "libpixman-1.so", "libSDL2.so", "libcompat-SDL2-ext.so", "liblimbo.so",
+    "libcompat-SDL2-addons.so",
+)
+with zipfile.ZipFile(apk) as archive:
+    names = set(archive.namelist())
+    prefix = f"lib/{abi}/"
+    missing = [prefix + name for name in required if prefix + name not in names]
+    if not any(prefix + f"libqemu-system-{name}.so" in names for name in guests[guest]):
+        missing.append(prefix + "libqemu-system-{guest}.so")
+    foreign = sorted({p.split("/")[1] for p in names
+                      if re.match(r"lib/[^/]+/[^/]+\.so$", p)
+                      and not p.startswith(prefix)})
+    if foreign:
+        raise SystemExit(f"Unexpected host ABIs: {foreign}")
+    if missing:
+        raise SystemExit("Native integration incomplete; refusing to publish APK: " + ", ".join(missing))
+    if "assets/QEMU_VERSION" not in names:
+        raise SystemExit("Native QEMU version asset is missing")
+    print("Required native libraries present. Device runtime testing is still required.")

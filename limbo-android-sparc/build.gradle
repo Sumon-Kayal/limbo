@@ -18,7 +18,14 @@ android {
         applicationId "com.limbo.emu.main.sparc"
         minSdk 28
         targetSdk 36
-        ndk { abiFilters "armeabi-v7a","arm64-v8a", "x86", "x86_64" }
+        ndk {
+            def supportedAbis = ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
+            def selectedAbi = providers.gradleProperty("limboHostAbi").orNull
+            if (selectedAbi != null && !supportedAbis.contains(selectedAbi)) {
+                throw new GradleException("Unsupported Limbo host ABI: " + selectedAbi)
+            }
+            abiFilters.addAll(selectedAbi == null ? supportedAbis : [selectedAbi])
+        }
     }
 
     buildTypes {
