@@ -71,6 +71,9 @@ cpufeatures="$(cd "$cpufeatures" && pwd)"
 # Always read the original CMake file from the pinned archive, not a previously
 # rewritten cached source. Python's literal replacement also handles path punctuation.
 archive="$work/upstream/SDL2-$(version sdl2).tar.gz"
+tar -xOf "$archive" "SDL2-$(version sdl2)/src/audio/SDL_audio.c" > "$sdl/src/audio/SDL_audio.c.pristine"
+mv "$sdl/src/audio/SDL_audio.c.pristine" "$sdl/src/audio/SDL_audio.c"
+patch --batch --forward --fuzz=0 -d "$sdl" -p1 < "$root/limbo-android-lib/src/main/jni/patches/sdl2-$(version sdl2)-android-audio-devices.patch"
 tar -xOf "$archive" "SDL2-$(version sdl2)/CMakeLists.txt" > "$sdl/CMakeLists.txt.pristine"
 python3 - "$sdl/CMakeLists.txt.pristine" "$sdl/CMakeLists.txt" "$cpufeatures" <<'PY'
 from pathlib import Path

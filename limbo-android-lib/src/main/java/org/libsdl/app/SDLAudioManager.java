@@ -12,18 +12,49 @@ import android.os.Build;
 import android.util.Log;
 
 import java.util.Arrays;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SDLAudioManager {
     protected static final String TAG = "SDLAudio";
 
     public static AudioTrack mAudioTrack;
     public static AudioRecord mAudioRecord;
-    protected static Context mContext;
+    protected static volatile Context mContext;
 
     private static final int[] NO_DEVICES = {};
 
     private static AudioDeviceCallback mAudioDeviceCallback;
     private static AudioManager registeredAudioManager;
+    // Preserve observed IDs over activity reconnects, including IDs enumerated
+    // directly by the native SDL driver rather than the hotplug callback.
+    private static final Set<Integer> knownInputs = ConcurrentHashMap.newKeySet();
+    private static final Set<Integer> knownOutputs = ConcurrentHashMap.newKeySet();
+
+    private static void reconcile(boolean capture, AudioDeviceInfo[] devices) {
+        Set<Integer> known = capture ? knownInputs : knownOutputs;
+        Set<Integer> current = new HashSet<>();
+        for (AudioDeviceInfo device : devices) current.add(device.getId());
+        for (Integer id : new HashSet<>(known)) {
+            if (!current.contains(id)) {
+                removeAudioDevice(capture, id);
+                known.remove(id);
+            }
+        }
+        // Native Android device registration is idempotent by handle. Replay
+        // the snapshot even when SDL was restarted while Java stayed alive.
+        for (Integer id : current) {
+            addAudioDevice(capture, id);
+            known.add(id);
+        }
+    }
+
+    private static synchronized void refreshDevices(AudioDeviceCallback callback) {
+        if (callback != mAudioDeviceCallback || registeredAudioManager == null) return;
+        reconcile(true, registeredAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS));
+        reconcile(false, registeredAudioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS));
+    }
 
     public static synchronized void initialize() {
         unregisterAudioDeviceCallback(mContext);
@@ -36,12 +67,12 @@ public class SDLAudioManager {
             mAudioDeviceCallback = new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                    Arrays.stream(addedDevices).forEach(deviceInfo -> addAudioDevice(deviceInfo.isSource(), deviceInfo.getId()));
+                    refreshDevices(this);
                 }
 
                 @Override
                 public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                    Arrays.stream(removedDevices).forEach(deviceInfo -> removeAudioDevice(deviceInfo.isSource(), deviceInfo.getId()));
+                    refreshDevices(this);
                 }
             };
         }
@@ -313,8 +344,13 @@ public class SDLAudioManager {
         if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
             AudioManager audioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
             if (audioManager != null && mAudioDeviceCallback != null) {
-                audioManager.registerAudioDeviceCallback(mAudioDeviceCallback, null);
                 registeredAudioManager = audioManager;
+                try {
+                    audioManager.registerAudioDeviceCallback(mAudioDeviceCallback, null);
+                } catch (RuntimeException e) {
+                    registeredAudioManager = null;
+                    throw e;
+                }
             }
         }
     }
@@ -331,8 +367,13 @@ public class SDLAudioManager {
      */
     public static int[] getAudioOutputDevices() {
         if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
-            AudioManager audioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-            return Arrays.stream(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)).mapToInt(AudioDeviceInfo::getId).toArray();
+            Context context = mContext;
+            if (context == null) return NO_DEVICES;
+            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) return NO_DEVICES;
+            int[] ids = Arrays.stream(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)).mapToInt(AudioDeviceInfo::getId).toArray();
+            for (int id : ids) knownOutputs.add(id);
+            return ids;
         } else {
             return NO_DEVICES;
         }
@@ -343,8 +384,13 @@ public class SDLAudioManager {
      */
     public static int[] getAudioInputDevices() {
         if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
-            AudioManager audioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-            return Arrays.stream(audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).mapToInt(AudioDeviceInfo::getId).toArray();
+            Context context = mContext;
+            if (context == null) return NO_DEVICES;
+            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) return NO_DEVICES;
+            int[] ids = Arrays.stream(audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).mapToInt(AudioDeviceInfo::getId).toArray();
+            for (int id : ids) knownInputs.add(id);
+            return ids;
         } else {
             return NO_DEVICES;
         }
