@@ -26,17 +26,21 @@ prefix="$work/prefix"
 if [[ ! -f "$prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
   bash "$root/scripts/build-native-dependencies.sh" "$abi"
 fi
+# Hold the dependency lock throughout SDL/QEMU configuration, linking and
+# verification. Acquire it only after the nested dependency build returns.
+exec 8>"$work/.dependencies.lock"
+flock -n 8 || { echo "Dependency build already running in $work" >&2; exit 1; }
 bash "$root/scripts/fetch-native-sources.sh" "$work/upstream"
 sdl="$work/upstream/SDL2-$(version sdl2)"
 qemu="$work/upstream/qemu-$(version qemu)"
 # Recreate pristine QEMU patch inputs for repeatable upgrades and retries.
 # The tarball is kept in the download cache. Reuse other untouched sources.
 qemu_archive="$work/upstream/qemu-$(version qemu).tar.xz"
-for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c block/meson.build block/vvfat.c util/osdep.c include/ui/console.h ui/console.c ui/sdl2.c ui/vnc.c hw/display/vga.c audio/audio.c ui/sdl2-2d.c; do
+for file in meson.build util/oslib-posix.c block/file-posix.c system/main.c block/meson.build block/vvfat.c util/osdep.c include/ui/console.h ui/console.c ui/sdl2.c ui/vnc.c hw/display/vga.c audio/audio.c ui/sdl2-2d.c hw/core/loader.c; do
   tar -xOf "$qemu_archive" "qemu-$(version qemu)/$file" > "$qemu/$file.pristine"
   mv "$qemu/$file.pristine" "$qemu/$file"
 done
-for suffix in android-shm android-statx android-engine android-saf android-ui android-disk; do
+for suffix in android-shm android-statx android-engine android-saf android-ui android-disk android-boot; do
   patch --batch --forward --fuzz=0 -d "$qemu" -p1 < "$root/limbo-android-lib/src/main/jni/patches/qemu-$(version qemu)-$suffix.patch"
 done
 cp "$root/limbo-android-lib/src/main/jni/modern/limbo-saf.c" "$qemu/block/limbo-saf.c"

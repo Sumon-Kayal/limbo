@@ -35,7 +35,7 @@ This change is deliberately version-first, not a completed port. Native compilat
 
 Sources: https://www.qemu.org/download/ ; https://www.libsdl.org/release/ ; https://download.gnome.org/sources/glib/2.90/ ; https://github.com/libffi/libffi/releases ; https://www.cairographics.org/releases/ ; https://github.com/PCRE2Project/pcre2/releases ; https://developer.android.com/ndk/downloads ; https://developer.android.com/build/releases/agp-9-5-0-release-notes ; https://docs.gradle.org/current/release-notes.html ; https://developer.android.com/jetpack/androidx/versions ; https://github.com/material-components/material-components-android/releases.
 
-API 37 is a preview SDK and `platforms;android-37` was unavailable in the stable CI repository. Use stable API 36 and build tools 36.0.0 for now; retain the other upgraded pins. The Gradle 9.9.4 wrapper files are committed from the upstream release tag; CI checks the upstream wrapper SHA-256 before Java compilation.
+API 37 is a preview SDK and `platforms;android-37` was unavailable in the stable CI repository. Use stable API 36 and build tools 36.0.0 for now; retain the other upgraded pins. The Gradle 9.9.4 wrapper files are committed from the upstream release tag; Every Gradle CI job checks the committed Gradle 9.9.4 wrapper JAR against the pinned publisher SHA-256 in `gradle/wrapper/gradle-wrapper.jar.sha256` before running Gradle. Source: https://gradle.org/release-checksums/.
 
 ## Build checks
 
@@ -92,3 +92,7 @@ Modern QEMU requires a 64-bit host. By project policy, APK packaging supports ar
 ### ARM64-only APK policy
 
 All four Android application modules filter native libraries to `arm64-v8a`, including direct Gradle builds. The manual debug release has only a guest-family selector; `all` produces four ARM64 APKs (x86, ARM, PowerPC and SPARC guest families). Native staging and APK verification reject other host ABIs. This restriction does not remove guest architectures, the x86_64 Android emulator used by Java-only provider tests, or the four native dependency cross-compilation checks. The legacy native build documentation describes historical capabilities, not supported APK outputs.
+
+### Follow-up compatibility corrections
+
+The Makefile passes the shell-expanded NDK path, read-only ISO validation is preserved, and SDL capture/playback use the matching device lists. The engine holds the dependency lock while consuming its prefix. QEMU's common boot loader opens kernel and initrd files through `qemu_open_old`, allowing the modern SAF bridge to provide a seekable descriptor instead of treating an encoded URI as a POSIX path. Actual boot behavior still requires runtime validation, including architecture-specific boot readers.

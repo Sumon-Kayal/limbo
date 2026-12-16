@@ -1545,7 +1545,9 @@ public class LimboActivity extends AppCompatActivity
                 FileType.FDA, FileType.FDB, FileType.SD, FileType.CDROM,
                 FileType.KERNEL, FileType.INITRD};
         for (int i = 0; i < paths.length; i++) {
-            boolean requireWrite = types[i] != FileType.CDROM && types[i] != FileType.KERNEL && types[i] != FileType.INITRD;
+            boolean readOnlyIso = paths[i] != null && paths[i].toLowerCase(java.util.Locale.ROOT).endsWith(".iso");
+            boolean requireWrite = !readOnlyIso && types[i] != FileType.CDROM
+                    && types[i] != FileType.KERNEL && types[i] != FileType.INITRD;
             if (!FileUtils.fileValid(paths[i], requireWrite)) {
                 promptDiskReselection(machine, types[i], paths[i]);
                 return false;

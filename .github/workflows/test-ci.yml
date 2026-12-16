@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -32,11 +34,8 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
-      - name: Validate committed Gradle wrapper
-        run: |
-          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-9.9.4-wrapper.jar.sha256 -o "$RUNNER_TEMP/wrapper.sha256"
-          printf '%s  %s\n' "$(cat "$RUNNER_TEMP/wrapper.sha256")" gradle/wrapper/gradle-wrapper.jar | sha256sum --check
-          bash gradlew --version
+      - name: Verify Gradle runtime
+        run: bash gradlew --version
       - name: Compile Android Java modules (no native engine validation)
         run: bash gradlew --no-daemon :limbo-android-lib:compileDebugJavaWithJavac :limbo-android-x86:compileDebugJavaWithJavac :limbo-android-arm:compileDebugJavaWithJavac :limbo-android-ppc:compileDebugJavaWithJavac :limbo-android-sparc:compileDebugJavaWithJavac
 
@@ -110,6 +109,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

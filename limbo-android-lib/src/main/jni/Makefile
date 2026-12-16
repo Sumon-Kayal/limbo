@@ -140,7 +140,7 @@ default: modern-check
 
 modern-check:
 	@ndk="$${ANDROID_NDK_HOME:-$(ANDROID_HOME)/ndk/$$(sed -n 's/^ndk=//p' ../../../../native-modernization.properties)}"; \
-	ANDROID_NDK_HOME="$ndk" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
+	ANDROID_NDK_HOME="$$ndk" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
 	
 createdirs:
 	$(CREATE_OBJDIR)

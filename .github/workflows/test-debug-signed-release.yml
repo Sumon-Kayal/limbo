@@ -46,6 +46,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

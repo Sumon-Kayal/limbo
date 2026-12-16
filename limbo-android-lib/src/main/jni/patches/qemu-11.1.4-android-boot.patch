@@ -1,0 +1,48 @@
+diff --git a/hw/core/loader.c b/hw/core/loader.c
+--- a/hw/core/loader.c
++++ b/hw/core/loader.c
+@@ -105,7 +105,7 @@
+     int fd;
+     ssize_t actsize, l = 0;
+ 
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
+     if (fd < 0) {
+         return -1;
+     }
+@@ -267,7 +267,7 @@
+     struct exec e;
+     uint32_t magic;
+ 
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
+     if (fd < 0)
+         return -1;
+ 
+@@ -394,7 +394,7 @@
+     }
+     e_ident = hdr;
+ 
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
+     if (fd < 0) {
+         error_setg_file_open(errp, errno, filename);
+         return false;
+@@ -483,7 +483,7 @@
+     ssize_t ret = ELF_LOAD_FAILED;
+     uint8_t e_ident[EI_NIDENT];
+ 
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
+     if (fd < 0) {
+         perror(filename);
+         return -1;
+@@ -652,7 +652,7 @@
+     int ret = -1;
+     int do_uncompress = 0;
+ 
+-    fd = open(filename, O_RDONLY | O_BINARY);
++    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
+     if (fd < 0)
+         return -1;
+ 
