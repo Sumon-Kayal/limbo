@@ -1,6 +1,6 @@
 # Latest stable component upgrade
 
-Version-first update, 2026-12-15. No new user-facing features or UI/architecture changes.
+Version-first update, 2026-12-15. Preserves the original UI and guest families while adapting Android storage selection, system insets, native integration and host ABI support.
 
 | Component | Version |
 | --- | --- |

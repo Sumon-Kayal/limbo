@@ -81,7 +81,7 @@ public class SDLControllerManager
         mHapticHandler.run(device_id, length);
     }
     public static void hapticRun(int device_id, float intensity, int length) {
-        mHapticHandler.run(device_id, length);
+        mHapticHandler.run(device_id, intensity, length);
     }
     public static void hapticStop(int device_id) {
         mHapticHandler.stop(device_id);
@@ -199,7 +199,7 @@ class SDLJoystickHandler_API12 extends SDLJoystickHandler {
                     if (SDLActivity.hasModernSDL()) {
                         SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
                                 joystickDevice.getVendorId(), joystickDevice.getProductId(), false, -1,
-                                joystick.axes.size(), -1, joystick.hats.size()/2, 0);
+                                joystick.axes.size(), axisMask(joystick.axes), joystick.hats.size()/2, 0);
                     } else {
                         SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
                                 0, -1, joystick.axes.size(), joystick.hats.size()/2, 0);
@@ -231,6 +231,13 @@ class SDLJoystickHandler_API12 extends SDLJoystickHandler {
                 }
             }
         }
+    }
+
+    // SDL2's Android mapping uses paired axes and the actual axis count.
+    private static int axisMask(List<InputDevice.MotionRange> ranges) {
+        int count = ranges.size();
+        return (count >= 2 ? 0x0003 : 0) | (count >= 4 ? 0x000c : 0)
+                | (count >= 6 ? 0x0030 : 0);
     }
 
     protected SDLJoystick getJoystick(int device_id) {
@@ -310,6 +317,15 @@ class SDLHapticHandler {
         if (haptic != null) {
             haptic.vib.vibrate (length);
         }
+    }
+
+    public void run(int device_id, float intensity, int length) {
+        SDLHaptic haptic = getHaptic(device_id);
+        if (haptic == null) return;
+        if (!(intensity > 0) || length <= 0) { haptic.vib.cancel(); return; }
+        int amplitude = Math.max(1, Math.round(Math.min(1f, intensity) * 255));
+        haptic.vib.vibrate(VibrationEffect.createOneShot(length,
+                haptic.vib.hasAmplitudeControl() ? amplitude : VibrationEffect.DEFAULT_AMPLITUDE));
     }
 
     public void stop(int deviceId) {

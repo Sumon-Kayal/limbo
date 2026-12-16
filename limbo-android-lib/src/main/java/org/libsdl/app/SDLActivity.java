@@ -551,7 +551,11 @@ public class SDLActivity
         return c != null && c.getResources().getConfiguration().smallestScreenWidthDp >= 600;
     }
     public static void manualBackButton() {
-        if (mSingleton != null) mSingleton.runOnUiThread(() -> mSingleton.getOnBackPressedDispatcher().onBackPressed());
+        final SDLActivity activity = mSingleton;
+        if (activity != null) activity.runOnUiThread(() -> {
+            if (mSingleton == activity && !activity.isDestroyed() && !activity.isFinishing())
+                activity.getOnBackPressedDispatcher().onBackPressed();
+        });
     }
     public static boolean supportsRelativeMouse() { return mSurface != null; }
     public static boolean setRelativeMouseEnabled(boolean enabled) {
@@ -569,12 +573,15 @@ public class SDLActivity
         } catch (RuntimeException e) { return false; }
     }
     public static void requestPermission(String permission, int requestCode) {
-        if (mSingleton == null) { nativePermissionResult(requestCode, false); return; }
-        mSingleton.runOnUiThread(() -> {
-            if (mSingleton.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+        final SDLActivity activity = mSingleton;
+        if (activity == null) { nativePermissionResult(requestCode, false); return; }
+        activity.runOnUiThread(() -> {
+            if (mSingleton != activity || activity.isDestroyed() || activity.isFinishing()) {
+                nativePermissionResult(requestCode, false);
+            } else if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                 nativePermissionResult(requestCode, true);
             } else {
-                mSingleton.requestPermissions(new String[]{permission}, requestCode);
+                activity.requestPermissions(new String[]{permission}, requestCode);
             }
         });
     }

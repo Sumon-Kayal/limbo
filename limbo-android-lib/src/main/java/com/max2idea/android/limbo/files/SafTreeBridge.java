@@ -55,12 +55,32 @@ public final class SafTreeBridge {
         int required = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
         int flags = data.getFlags() & required;
         if (flags != required) return null;
+        int existing = 0;
+        boolean accepted = false;
+        boolean persisted = false;
         try {
+            for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
+                if (uri.equals(permission.getUri())) {
+                    if (permission.isReadPermission()) existing |= Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                    if (permission.isWritePermission()) existing |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                }
+            }
             context.getContentResolver().takePersistableUriPermission(uri, flags);
-            return canAccess(treeString(uri)) ? treeString(uri) : null;
+            persisted = true;
+            accepted = canAccess(treeString(uri));
+            return accepted ? treeString(uri) : null;
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot persist shared tree permission", e);
             return null;
+        } finally {
+            int newlyGranted = flags & ~existing;
+            if (persisted && !accepted && newlyGranted != 0) {
+                try {
+                    context.getContentResolver().releasePersistableUriPermission(uri, newlyGranted);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Cannot release rejected tree permission", e);
+                }
+            }
         }
     }
 

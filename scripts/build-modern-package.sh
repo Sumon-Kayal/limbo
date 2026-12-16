@@ -66,7 +66,7 @@ if [[ -e "$out" ]]; then
   echo "Staging directory already exists: $out" >&2
   exit 1
 fi
-mv "$tmp" "$out"
+python3 "$root/scripts/prepare-saf-test-assets.py" "$abi" "$guest" "$tmp/assets" --stage "$tmp"
+mv -T "$tmp" "$out"
 trap - EXIT
-python3 "$root/scripts/prepare-saf-test-assets.py" "$abi" "$guest" "$out/assets" --stage "$out"
 echo "Verified modern native staging: $out"

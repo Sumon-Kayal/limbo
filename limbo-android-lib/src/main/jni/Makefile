@@ -140,7 +140,10 @@ default: modern-check
 
 modern-check:
 	@ndk="$${ANDROID_NDK_HOME:-$(ANDROID_HOME)/ndk/$$(sed -n 's/^ndk=//p' ../../../../native-modernization.properties)}"; \
-	ANDROID_NDK_HOME="$$ndk" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
+	cpu="$${ANDROID_CPUFEATURES_DIR:-$$ndk/sources/android/cpufeatures}"; \
+	if [ ! -f "$$cpu/cpu-features.c" ]; then cpu="$(ANDROID_HOME)/ndk/28.2.13676358/sources/android/cpufeatures"; fi; \
+	if [ ! -f "$$cpu/cpu-features.c" ]; then echo "Install NDK 28.2.13676358 for SDL cpu-features or set ANDROID_CPUFEATURES_DIR" >&2; exit 1; fi; \
+	env -u AR -u STRIP -u CC -u CXX -u LD -u RANLIB -u NM -u OBJCOPY -u CFLAGS -u CXXFLAGS -u LDFLAGS ANDROID_NDK_HOME="$$ndk" ANDROID_CPUFEATURES_DIR="$$cpu" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
 	
 createdirs:
 	$(CREATE_OBJDIR)

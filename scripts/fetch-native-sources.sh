@@ -25,7 +25,9 @@ fetch() {
     if ! tar -xf "$archive" --strip-components=1 -C "$tmp"; then
       rm -rf "$tmp"; return 1
     fi
-    mv -T "$tmp" "$target"
+    if ! mv -T "$tmp" "$target"; then
+      rm -rf "$tmp"; return 1
+    fi
   fi
   printf '%s %s: %s\n' "$component" "$release" "$target"
 }
