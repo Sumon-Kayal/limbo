@@ -158,8 +158,8 @@ LimboSafDir *limbo_saf_opendir(const char *path)
         if (status && (*env)->GetArrayLength(env, status) == 4) {
             (*env)->GetByteArrayRegion(env, status, 0, 4, bytes);
             if (!(*env)->ExceptionCheck(env)) {
-                unsigned int code = ((uint8_t)bytes[0] << 24) | ((uint8_t)bytes[1] << 16) |
-                    ((uint8_t)bytes[2] << 8) | (uint8_t)bytes[3];
+                unsigned int code = ((uint32_t)(uint8_t)bytes[0] << 24) | ((uint32_t)(uint8_t)bytes[1] << 16) |
+                    ((uint32_t)(uint8_t)bytes[2] << 8) | (uint8_t)bytes[3];
                 if (code <= 4095) {
                     list_errno = code ? (int)code : EIO;
                     ok = code == 0;

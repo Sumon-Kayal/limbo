@@ -116,7 +116,10 @@ JNIEXPORT void JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_nativeRefr
     if(handle == NULL) {
     	return;
     }
-    set_qemu_var(env, thiz, "limbo_vga_full_update", jvalue);
+    int *refresh = (int *)dlsym(handle, "limbo_vga_full_update");
+    if (refresh && jvalue) {
+        __atomic_store_n(refresh, 1, __ATOMIC_SEQ_CST);
+    }
 }
 
 JNIEXPORT void JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_setvncrefreshrate(

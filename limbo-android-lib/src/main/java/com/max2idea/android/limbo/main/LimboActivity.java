@@ -942,6 +942,8 @@ public class LimboActivity extends AppCompatActivity
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setupAppEnvironment();
+        // The marker is generated only for a complete bridge-capable package.
+        Config.enableSharedFolder = SafTreeBridge.isEnabled(this);
         clearNotifications();
         setupStrictMode();
         setContentView(R.layout.limbo_main);

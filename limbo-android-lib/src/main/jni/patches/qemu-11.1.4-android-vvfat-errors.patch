@@ -1,0 +1,97 @@
+diff --git a/block/vvfat.c b/block/vvfat.c
+--- a/block/vvfat.c
++++ b/block/vvfat.c
+@@ -334,2 +334,4 @@
+-    array_t commits;
+-    const char* path;
++    array_t commits;
++    /* A partially failed host commit cannot safely be retried in-place. */
++    bool limbo_commit_failed;
++    const char* path;
+@@ -1478,3 +1480,6 @@
+-    int i;
+-
+-    for(i=0;i<nb_sectors;i++,sector_num++) {
++    int i;
++
++    if (s->limbo_commit_failed) {
++        return -EIO;
++    }
++    for(i=0;i<nb_sectors;i++,sector_num++) {
+@@ -1559,4 +1564,6 @@
+-    qemu_iovec_from_buf(qiov, 0, buf, bytes);
+-    g_free(buf);
+-
+-    return ret;
++    if (ret == 0) {
++        qemu_iovec_from_buf(qiov, 0, buf, bytes);
++    }
++    g_free(buf);
++
++    return ret;
+@@ -2681,3 +2688,16 @@
+-            mapping->path = commit->path;
+-            if (rename(old_path, mapping->path))
+-                return -2;
++            /* Generic provider directory rename cannot guarantee the nested
++             * mapping semantics expected by vvfat. Fail before mutating it. */
++            if ((mapping->mode & MODE_DIRECTORY) &&
++                g_str_has_prefix(old_path, "/limbo-saf-tree/")) {
++                return -EOPNOTSUPP;
++            }
++            if (rename(old_path, commit->path)) {
++                return -errno;
++            }
++            /* Multiple extents can share a filename pointer. */
++            for (int k = 0; k < s->mapping.next; k++) {
++                mapping_t *m = array_get(&(s->mapping), k);
++                if (m->path == old_path) {
++                    m->path = commit->path;
++                }
++            }
+@@ -2929,3 +2949,3 @@
+-        fprintf(stderr, "Error handling renames (%d)\n", ret);
+-        abort();
+-        return ret;
++        fprintf(stderr, "Error handling renames (%d)\n", ret);
++        s->limbo_commit_failed = true;
++        return -EIO;
+@@ -2940,3 +2960,3 @@
+-        fprintf(stderr, "Fatal: error while committing (%d)\n", ret);
+-        abort();
+-        return ret;
++        fprintf(stderr, "Error while committing (%d)\n", ret);
++        s->limbo_commit_failed = true;
++        return -EIO;
+@@ -2947,3 +2967,3 @@
+-        fprintf(stderr, "Error handling commits (%d)\n", ret);
+-        abort();
+-        return ret;
++        fprintf(stderr, "Error handling commits (%d)\n", ret);
++        s->limbo_commit_failed = true;
++        return -EIO;
+@@ -2954,3 +2974,3 @@
+-        fprintf(stderr, "Error deleting\n");
+-        abort();
+-        return ret;
++        fprintf(stderr, "Error deleting\n");
++        s->limbo_commit_failed = true;
++        return -EIO;
+@@ -2986,2 +3006,6 @@
+-    /* Check if we're operating in read-only mode */
+-    if (s->qcow == NULL) {
++    /* Never continue with inconsistent mappings after a host commit failure. */
++    if (s->limbo_commit_failed) {
++        return -EIO;
++    }
++    /* Check if we're operating in read-only mode */
++    if (s->qcow == NULL) {
+@@ -3101,2 +3125,6 @@
+-    /* TODO: add timeout */
+-    try_commit(s);
++    /* TODO: add timeout. Incomplete guest transactions are normal, but
++     * actual host commit errors must be visible to the guest. */
++    try_commit(s);
++    if (s->limbo_commit_failed) {
++        return -EIO;
++    }
