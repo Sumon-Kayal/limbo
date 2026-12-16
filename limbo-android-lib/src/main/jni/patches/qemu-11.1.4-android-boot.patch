@@ -45,6 +45,7 @@ diff --git a/hw/core/loader.c b/hw/core/loader.c
 +    fd = qemu_open_old(filename, O_RDONLY | O_BINARY);
      if (fd < 0)
          return -1;
+ 
 diff --git a/hw/i386/x86-common.c b/hw/i386/x86-common.c
 --- a/hw/i386/x86-common.c
 +++ b/hw/i386/x86-common.c
