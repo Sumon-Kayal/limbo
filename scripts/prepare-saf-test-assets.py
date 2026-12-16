@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 
 p = argparse.ArgumentParser()
-p.add_argument("abi")
+p.add_argument("abi", choices=("arm64-v8a",))
 p.add_argument("guest", choices=("x86", "arm", "ppc", "sparc"))
 p.add_argument("destination", type=Path)
 p.add_argument("--stage", required=True, type=Path)
@@ -38,6 +38,8 @@ def symbols(path):
             if line.split()}
 for name, path in paths.items():
     header = run("llvm-readelf", "-h", path)
+    if not any("Machine:" in line and "AArch64" in line for line in header.splitlines()):
+        raise SystemExit(f"Not an ARM64 ELF library: {path}")
     if not any("Type:" in line and "DYN" in line for line in header.splitlines()):
         raise SystemExit(f"Not an ELF shared library: {path}")
     if name.startswith("libqemu-system-"):
@@ -64,8 +66,7 @@ if not version.is_file() or version.read_text().strip() != pins["qemu"]:
     raise SystemExit("Modern QEMU firmware/version staging incomplete")
 # Refuse versioned or missing runtime dependencies. Android system libraries
 # must have a stub for the selected API/ABI in the pinned NDK.
-triples = {"arm64-v8a": "aarch64-linux-android", "armeabi-v7a": "arm-linux-androideabi",
-           "x86": "i686-linux-android", "x86_64": "x86_64-linux-android"}
+triples = {"arm64-v8a": "aarch64-linux-android"}
 syslib = tools.parent / "sysroot/usr/lib" / triples[args.abi] / pins["androidApi"]
 import re
 for path in paths.values():

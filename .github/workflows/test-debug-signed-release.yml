@@ -3,12 +3,6 @@ name: Test Debug Signed Release
 on:
   workflow_dispatch:
     inputs:
-      host_architecture:
-        description: Android device architecture
-        type: choice
-        required: true
-        default: arm64-v8a
-        options: [arm64-v8a, x86_64, all]
       guest_architecture:
         description: Emulated machine family
         type: choice
@@ -25,20 +19,17 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - name: Select host and guest combinations
+      - name: Select ARM64 guest combinations
         id: matrix
         env:
-          HOST: ${{ inputs.host_architecture }}
           GUEST: ${{ inputs.guest_architecture }}
         run: |
           python3 - <<'PY'
           import json, os
-          hosts = ["arm64-v8a", "x86_64"]
           guests = ["x86", "arm", "ppc", "sparc"]
-          h, g = os.environ["HOST"], os.environ["GUEST"]
-          assert h in hosts + ["all"] and g in guests + ["all"]
-          matrix = {"include": [{"abi": a, "guest": b}
-                    for a in (hosts if h == "all" else [h])
+          g = os.environ["GUEST"]
+          assert g in guests + ["all"]
+          matrix = {"include": [{"abi": "arm64-v8a", "guest": b}
                     for b in (guests if g == "all" else [g])]}
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")

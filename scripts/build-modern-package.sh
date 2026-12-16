@@ -3,6 +3,10 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 abi="${1:?Host ABI}"
+if [[ "$abi" != arm64-v8a ]]; then
+  echo "Limbo APK packaging supports only arm64-v8a hosts" >&2
+  exit 2
+fi
 guest="${2:?Guest family}"
 stage="${3:?Output directory}"
 case "$guest" in

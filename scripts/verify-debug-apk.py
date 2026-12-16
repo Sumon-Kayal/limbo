@@ -5,6 +5,8 @@ import sys
 import zipfile
 
 apk, abi, guest = sys.argv[1:4]
+if abi != 'arm64-v8a':
+    raise SystemExit('Limbo APKs support only arm64-v8a hosts')
 require_saf = '--require-saf' in sys.argv[4:]
 guests = {
     "x86": ("i386", "x86_64"),
