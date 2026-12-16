@@ -23,13 +23,30 @@ exec 9>"$work/.engine.lock"
 flock -n 9 || { echo "Native engine build already running in $work" >&2; exit 1; }
 export NATIVE_BUILD_DIR="$work"
 prefix="$work/prefix"
-if [[ ! -f "$prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
+dependency_identity() {
+  { printf '%s\n' "$abi" "$api" "$ndk"; sha256sum "$root/native-modernization.properties" "$root/native-source-checksums.txt" "$ndk/source.properties"; } | sha256sum | awk '{print $1}'
+}
+identity="$(dependency_identity)"
+valid_dependencies() {
+  [[ -f "$work/.dependency-identity" && "$(cat "$work/.dependency-identity")" == "$identity" && -f "$prefix/lib/pkgconfig/glib-2.0.pc" ]]
+}
+if ! valid_dependencies; then
   bash "$root/scripts/build-native-dependencies.sh" "$abi"
 fi
 # Hold the dependency lock throughout SDL/QEMU configuration, linking and
 # verification. Acquire it only after the nested dependency build returns.
 exec 8>"$work/.dependencies.lock"
 flock -n 8 || { echo "Dependency build already running in $work" >&2; exit 1; }
+valid_dependencies || { echo "Dependency prefix changed during engine setup; retry" >&2; exit 1; }
+export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+for pair in "libffi:$(version libffi)" "libpcre2-8:$(version pcre2)" "pixman-1:$(version pixman)" "glib-2.0:$(version glib)"; do
+  test "$(pkg-config --modversion "${pair%%:*}")" = "${pair#*:}"
+done
+if [[ ! -f "$work/.engine-dependency-identity" || "$(cat "$work/.engine-dependency-identity")" != "$identity" ]]; then
+  rm -rf "$work/sdl-build" "$work/qemu-build"
+fi
+rm -f "$work/.engine-dependency-identity"
 bash "$root/scripts/fetch-native-sources.sh" "$work/upstream"
 sdl="$work/upstream/SDL2-$(version sdl2)"
 qemu="$work/upstream/qemu-$(version qemu)"
@@ -147,4 +164,6 @@ for target in ${targets//,/ }; do
 done
 bash "$root/scripts/verify-modern-engine.sh" "$work/qemu-build" "$targets"
 bash "$root/scripts/build-modern-loader.sh" "$abi" "$work"
+printf '%s\n' "$identity" > "$work/.engine-dependency-identity.part"
+mv -T "$work/.engine-dependency-identity.part" "$work/.engine-dependency-identity"
 echo "Modern shared engine and JNI loader compile checks passed; APK and runtime testing remain required."

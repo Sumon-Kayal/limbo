@@ -26,6 +26,16 @@ work="$(cd "$work" && pwd)"
 exec 8>"$work/.dependencies.lock"
 flock -n 8 || { echo "Dependency build already running in $work" >&2; exit 1; }
 prefix="$work/prefix"
+dependency_identity() {
+  { printf '%s\n' "$abi" "$api" "$ndk"; sha256sum "$root/native-modernization.properties" "$root/native-source-checksums.txt" "$ndk/source.properties"; } | sha256sum | awk '{print $1}'
+}
+identity="$(dependency_identity)"
+if [[ ! -f "$work/.dependency-identity" || "$(cat "$work/.dependency-identity")" != "$identity" ]]; then
+  # Only remove generated build directories; keep verified downloads reusable.
+  rm -rf "$prefix" "$work/src" "$work/libffi-build" "$work/pcre2-build" "$work/pixman-meson" "$work/glib-meson"
+fi
+# A failed or interrupted build must never advertise a complete prefix.
+rm -f "$work/.dependency-identity"
 mkdir -p "$prefix" "$work/src" "$work/downloads"
 jobs="${BUILD_THREADS:-$(nproc)}"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
@@ -149,3 +159,5 @@ verify_elf() {
   done
 }
 verify_elf "$work/liblimbo-dependency-probe.so"
+printf '%s\n' "$identity" > "$work/.dependency-identity.part"
+mv -T "$work/.dependency-identity.part" "$work/.dependency-identity"

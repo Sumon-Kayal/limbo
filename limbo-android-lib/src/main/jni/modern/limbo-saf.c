@@ -32,7 +32,7 @@ int limbo_saf_init(JNIEnv *env, jclass bridge)
     if (!bridge_class) {
         return -1;
     }
-    list_method = (*env)->GetStaticMethodID(env, bridge_class, "list", "([B)[[B");
+    list_method = (*env)->GetStaticMethodID(env, bridge_class, "listForNative", "([B)[[B");
     stat_method = (*env)->GetStaticMethodID(env, bridge_class, "stat", "([B)[J");
     open_method = (*env)->GetStaticMethodID(env, bridge_class, "open", "([BI)I");
     mkdir_method = (*env)->GetStaticMethodID(env, bridge_class, "mkdir", "([B)I");
@@ -134,6 +134,7 @@ LimboSafDir *limbo_saf_opendir(const char *path)
     Call call;
     jobjectArray result;
     bool ok = false;
+    int list_errno = EIO;
     JNIEnv *env;
     jbyteArray arg;
     if (!tree_path(path)) {
@@ -151,12 +152,25 @@ LimboSafDir *limbo_saf_opendir(const char *path)
     env = call.env;
     arg = path_arg(env, path);
     result = arg ? (*env)->CallStaticObjectMethod(env, bridge_class, list_method, arg) : NULL;
-    if (result && !(*env)->ExceptionCheck(env)) {
-        dir->count = (*env)->GetArrayLength(env, result);
+    if (result && !(*env)->ExceptionCheck(env) && (*env)->GetArrayLength(env, result) > 0) {
+        jbyteArray status = (*env)->GetObjectArrayElement(env, result, 0);
+        jbyte bytes[4];
+        if (status && (*env)->GetArrayLength(env, status) == 4) {
+            (*env)->GetByteArrayRegion(env, status, 0, 4, bytes);
+            if (!(*env)->ExceptionCheck(env)) {
+                unsigned int code = ((uint8_t)bytes[0] << 24) | ((uint8_t)bytes[1] << 16) |
+                    ((uint8_t)bytes[2] << 8) | (uint8_t)bytes[3];
+                if (code <= 4095) {
+                    list_errno = code ? (int)code : EIO;
+                    ok = code == 0;
+                }
+            }
+        }
+        if (status) (*env)->DeleteLocalRef(env, status);
+        dir->count = (*env)->GetArrayLength(env, result) - 1;
         dir->names = g_new0(char *, dir->count + 1);
-        ok = true;
-        for (size_t i = 0; i < dir->count; i++) {
-            jbyteArray name = (*env)->GetObjectArrayElement(env, result, i);
+        for (size_t i = 0; ok && i < dir->count; i++) {
+            jbyteArray name = (*env)->GetObjectArrayElement(env, result, i + 1);
             jsize len = name ? (*env)->GetArrayLength(env, name) : 0;
             if (len <= 0 || len >= sizeof(dir->entry.d_name)) {
                 if (name) {
@@ -179,7 +193,7 @@ LimboSafDir *limbo_saf_opendir(const char *path)
     if (!finish(&call) || !ok) {
         g_strfreev(dir->names);
         g_free(dir);
-        errno = EIO;
+        errno = list_errno;
         return NULL;
     }
     return dir;

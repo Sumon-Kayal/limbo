@@ -33,7 +33,9 @@ public class SafTreeProviderTest {
 
     @Before public void grant() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        tree = DocumentsContract.buildTreeDocumentUri(context.getPackageName() + ".saf-fixture", "root");
+        String authority = context.getPackageName() + ".saf-fixture";
+        org.junit.Assume.assumeNotNull(context.getPackageManager().resolveContentProvider(authority, 0));
+        tree = DocumentsContract.buildTreeDocumentUri(authority, "root");
         assertFalse(SafTreeBridge.canAccess(tree.toString()));
         context.grantUriPermission(context.getPackageName(), tree, RW
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
@@ -47,7 +49,16 @@ public class SafTreeProviderTest {
         assertEquals(0, SafTreeBridge.mkdir(path("b")));
     }
 
+    private static void deleteFixture(java.io.File file) {
+        java.io.File[] children = file.listFiles();
+        if (children != null) for (java.io.File child : children) deleteFixture(child);
+        if (file.exists()) assertTrue("Cannot clean fixture " + file, file.delete());
+    }
+
     @After public void release() {
+        if (context != null && folder != null) {
+            deleteFixture(new java.io.File(new java.io.File(context.getCacheDir(), "saf-provider-fixture"), folder));
+        }
         if (context != null && tree != null) {
             if (SafTreeBridge.canAccess(tree.toString())) {
                 context.getContentResolver().releasePersistableUriPermission(tree, RW);
@@ -112,6 +123,17 @@ public class SafTreeProviderTest {
         assertEquals("rollback", read("a/failrename"));
         assertEquals(-OsConstants.ENOENT, SafTreeBridge.stat(path("b/failrename"))[0]);
         assertEquals(-OsConstants.ENOTEMPTY, SafTreeBridge.remove(path("a"), true));
+    }
+
+    @Test public void listErrorsArePreserved() throws Exception {
+        byte[][] missing = SafTreeBridge.listForNative(path("missing"));
+        assertEquals(1, missing.length);
+        assertEquals(OsConstants.ENOENT, java.nio.ByteBuffer.wrap(missing[0]).getInt());
+        write("a/file", "test");
+        byte[][] notDirectory = SafTreeBridge.listForNative(path("a/file"));
+        assertEquals(OsConstants.ENOTDIR, java.nio.ByteBuffer.wrap(notDirectory[0]).getInt());
+        byte[][] valid = SafTreeBridge.listForNative(path("a"));
+        assertEquals(0, java.nio.ByteBuffer.wrap(valid[0]).getInt());
     }
 
     @Test public void revokedGrantFailsClosed() {

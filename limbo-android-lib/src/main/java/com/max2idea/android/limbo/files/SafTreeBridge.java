@@ -213,10 +213,10 @@ public final class SafTreeBridge {
         return OsConstants.EIO;
     }
 
-    public static byte[][] list(byte[] path) {
-        try {
+    private static byte[][] listNames(byte[] path) throws FsError {
             DocumentFile dir = new Path(path).file(false);
-            if (!dir.isDirectory() || !dir.canRead()) return null;
+            if (!dir.isDirectory()) throw new FsError(OsConstants.ENOTDIR);
+            if (!dir.canRead()) throw new FsError(OsConstants.EACCES);
             List<byte[]> names = new ArrayList<>();
             names.add(new byte[]{'.'});
             names.add(new byte[]{'.', '.'});
@@ -225,14 +225,30 @@ public final class SafTreeBridge {
                 String name = doc.getName();
                 if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
                         || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0 || !seen.add(name)) {
-                    return null;
+                    throw new FsError(OsConstants.EIO);
                 }
                 names.add(name.getBytes(StandardCharsets.UTF_8));
             }
             return names.toArray(new byte[0][]);
+    }
+
+    public static byte[][] list(byte[] path) {
+        try { return listNames(path); }
+        catch (Exception e) { errno(e); return null; }
+    }
+
+    // First row carries a fixed-width big-endian errno; subsequent rows are names.
+    public static byte[][] listForNative(byte[] path) {
+        try {
+            byte[][] names = listNames(path);
+            byte[][] result = new byte[names.length + 1][];
+            result[0] = new byte[4];
+            System.arraycopy(names, 0, result, 1, names.length);
+            return result;
         } catch (Exception e) {
-            errno(e);
-            return null;
+            int error = errno(e);
+            return new byte[][]{new byte[]{(byte)(error >>> 24), (byte)(error >>> 16),
+                    (byte)(error >>> 8), (byte)error}};
         }
     }
 
