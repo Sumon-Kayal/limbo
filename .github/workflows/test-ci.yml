@@ -1,0 +1,147 @@
+name: Test CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  java-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-provider: basic
+          gradle-version: '9.9.4'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
+      - name: Verify Gradle runtime
+        run: bash gradlew --version
+      - name: Compile Android Java modules (no native engine validation)
+        run: bash gradlew --no-daemon :limbo-android-lib:compileDebugJavaWithJavac :limbo-android-x86:compileDebugJavaWithJavac :limbo-android-arm:compileDebugJavaWithJavac :limbo-android-ppc:compileDebugJavaWithJavac :limbo-android-sparc:compileDebugJavaWithJavac
+
+  native-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install pinned NDK and native build tools
+        run: |
+          sdkmanager 'ndk;30.0.16248370'
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config ninja-build meson python3-venv autoconf automake libtool gettext
+          python3 -m venv "$RUNNER_TEMP/limbo-meson"
+          "$RUNNER_TEMP/limbo-meson/bin/pip" install 'meson>=1.5,<2'
+          echo "$RUNNER_TEMP/limbo-meson/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: Cross-compile updated dependency libraries
+        run: bash scripts/build-native-dependencies.sh "${{ matrix.abi }}"
+
+  upstream-source-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch pinned upstream releases (no patch port)
+        run: bash scripts/fetch-native-sources.sh "$RUNNER_TEMP/upstream-native"
+
+  native-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install NDK and cross-build dependencies
+        run: |
+          sdkmanager 'ndk;30.0.16248370'
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          if [ ! -f "$ndk/sources/android/cpufeatures/cpu-features.c" ]; then
+            sdkmanager 'ndk;28.2.13676358'
+            echo "ANDROID_CPUFEATURES_DIR=$ANDROID_HOME/ndk/28.2.13676358/sources/android/cpufeatures" >> "$GITHUB_ENV"
+          fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config ninja-build cmake meson python3-venv autoconf automake libtool gettext bison flex
+          python3 -m venv "$RUNNER_TEMP/limbo-engine"
+          "$RUNNER_TEMP/limbo-engine/bin/pip" install 'meson>=1.5,<2' ninja
+          echo "$RUNNER_TEMP/limbo-engine/bin" >> "$GITHUB_PATH"
+      - name: Cross-compile SDL2 and QEMU for Android ARM64
+        run: bash scripts/build-native-engine.sh arm64-v8a x86_64-softmmu
+
+  saf-provider-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 36]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install emulator and test SDK
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370' 'emulator' "system-images;android-$API;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name limbo-saf --package "system-images;android-$API;google_apis;x86_64"
+      - name: Boot emulator and run real document-provider tests
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -avd limbo-saf -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/saf-emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\\r")" = 1 ]; do sleep 5; done'
+          adb shell input keyevent 82
+          bash gradlew --no-daemon -PlimboSafProviderTests=true :limbo-android-lib:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: saf-provider-test-api-${{ matrix.api }}
+          path: |
+            limbo-android-lib/build/outputs/androidTest-results/
+            limbo-android-lib/build/reports/androidTests/
+            ${{ runner.temp }}/saf-emulator.log
+          if-no-files-found: warn
+          retention-days: 3

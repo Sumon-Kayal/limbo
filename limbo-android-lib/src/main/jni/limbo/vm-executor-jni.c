@@ -30,9 +30,16 @@
 #include <dlfcn.h>
 #include "vm-executor-jni.h"
 #include "limbo_compat.h"
+#ifdef LIMBO_MODERN_LOADER
+void clear_jni(JNIEnv *env);
+#endif
 
 #define MSG_BUFSIZE 1024
 #define MAX_STRING_LEN 1024
+
+/* Packaging verifies that the loader implements the SAF bridge ABI. */
+__attribute__((visibility("default"))) int limbo_saf_loader_abi(void);
+int limbo_saf_loader_abi(void) { return 1; }
 
 static int started = 0;
 void * handle = 0;
@@ -65,6 +72,11 @@ void setup_jni(JNIEnv* env, jobject thiz, jstring storage_dir, jstring base_dir)
 
 	jclass c = (*env)->GetObjectClass(env, thiz);
 	set_jni(env, thiz, c, storage_dir_str, base_dir_str);
+#ifdef LIMBO_MODERN_LOADER
+    if (storage_dir_str) (*env)->ReleaseStringUTFChars(env, storage_dir, storage_dir_str);
+    if (base_dir_str) (*env)->ReleaseStringUTFChars(env, base_dir, base_dir_str);
+    (*env)->DeleteLocalRef(env, c);
+#endif
 }
 
 int get_qemu_var(JNIEnv* env, jobject thiz, const char * var) {
@@ -164,6 +176,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 		jstring lib_filename, jstring lib_path,
 		jint sdl_scale_hint,
 		jobjectArray params) {
+    const char *run_error = NULL;
 	int res;
 	char res_msg[MSG_BUFSIZE + 1] = { 0 };
 
@@ -190,6 +203,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         argv[i] = (char *) malloc(length * sizeof(char));
 		strcpy(argv[i], param_str);
 		(*env)->ReleaseStringUTFChars(env, string, param_str);
+        (*env)->DeleteLocalRef(env, string);
 	}
 
 	//XXX: Do not remove
@@ -211,13 +225,52 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 	}
 
 	if (!handle) {
-		sprintf(res_msg, "Error opening lib: %s :%s", lib_path_str, dlerror());
-		LOGV("%s", res_msg);
-		return (*env)->NewStringUTF(env, res_msg);
+		snprintf(res_msg, sizeof(res_msg), "Error opening lib: %s", lib_path_str ? lib_path_str : "(null)");
+        LOGE("%s", res_msg);
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+        if (lib_filename_str) (*env)->ReleaseStringUTFChars(env, lib_filename, lib_filename_str);
+        if (lib_path_str) (*env)->ReleaseStringUTFChars(env, lib_path, lib_path_str);
+        started = 0;
+        return (*env)->NewStringUTF(env, res_msg);
 	}
 
 	setup_jni(env, thiz, storage_dir, base_dir);
     set_qemu_var(env, thiz, "limbo_sdl_scale_hint", sdl_scale_hint);
+
+    typedef int (*limbo_run_t)(int, char **);
+    dlerror();
+    limbo_run_t limbo_run = (limbo_run_t)dlsym(handle, "limbo_qemu_run");
+    if (limbo_run != NULL && dlerror() == NULL) {
+        typedef int (*saf_init_t)(JNIEnv *, jclass);
+        typedef void (*saf_clear_t)(JNIEnv *);
+        saf_init_t saf_init = (saf_init_t)dlsym(handle, "limbo_saf_init");
+        saf_clear_t saf_clear = (saf_clear_t)dlsym(handle, "limbo_saf_clear");
+        if (!saf_init || !saf_clear) {
+            LOGE("Modern QEMU is missing the required SAF bridge ABI");
+            run_error = "Missing modern SAF bridge ABI";
+            goto vm_finished;
+        }
+        if (saf_init && saf_clear) {
+            jclass bridge = (*env)->FindClass(env,
+                    "com/max2idea/android/limbo/files/SafTreeBridge");
+            if (!bridge || saf_init(env, bridge) != 0) {
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                if (bridge) (*env)->DeleteLocalRef(env, bridge);
+                LOGE("Could not initialize SAF bridge");
+                run_error = "Could not initialize SAF bridge";
+                goto vm_finished;
+            }
+            (*env)->DeleteLocalRef(env, bridge);
+        }
+        int status = limbo_run(argc, argv);
+        if (saf_init && saf_clear) saf_clear(env);
+        if (status != 0) {
+            LOGE("Modern QEMU exited with status %d", status);
+            run_error = "Modern QEMU exited with an error";
+        }
+        goto vm_finished;
+    }
 
 	typedef void (*main_t)(int argc, char **argv, char **envp);
     typedef void (*qemu_main_loop_t)();
@@ -264,6 +317,13 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
         qemu_cleanup();
 	}
 
+vm_finished:
+#ifdef LIMBO_MODERN_LOADER
+    clear_jni(env);
+#endif
+	for (int i = 0; i < argc; i++) free(argv[i]);
+	free(argv);
+	if (lib_filename_str) (*env)->ReleaseStringUTFChars(env, lib_filename, lib_filename_str);
 	sprintf(res_msg, "Closing lib: %s", lib_path_str);
 	LOGV("%s", res_msg);
 	dlclose(handle);
@@ -272,7 +332,7 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_start(
 
     (*env)->ReleaseStringUTFChars(env, lib_path, lib_path_str);
 
-	sprintf(res_msg, "VM shutdown");
+	snprintf(res_msg, sizeof(res_msg), "%s", run_error ? run_error : "VM shutdown");
 	LOGV("%s", res_msg);
     return (*env)->NewStringUTF(env, res_msg);
 }
@@ -284,6 +344,16 @@ JNIEXPORT jstring JNICALL Java_com_max2idea_android_limbo_jni_VMExecutor_stop(
 
 	int restart_int = jint_restart;
 
+    if (!handle) {
+        return (*env)->NewStringUTF(env, "No VM loaded");
+    }
+    typedef void (*limbo_stop_t)(int);
+    dlerror();
+    limbo_stop_t limbo_stop = (limbo_stop_t)dlsym(handle, "limbo_qemu_request_stop");
+    if (limbo_stop != NULL && dlerror() == NULL) {
+        limbo_stop(restart_int);
+        return (*env)->NewStringUTF(env, restart_int ? "VM Restart Request" : "VM Stop Request");
+    }
     if(restart_int) {
         typedef void (*reset_vm_t)(int);
         dlerror();

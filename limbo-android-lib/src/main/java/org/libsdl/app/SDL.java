@@ -26,6 +26,10 @@ public class SDL {
 
     // This function stores the current activity (SDL or not)
     public static void setContext(Context context) {
+        // Only the modern SDL native library exports the new audio-device callbacks.
+        if (SDLActivity.hasModernSDL()) {
+            SDLAudioManager.setContext(context);
+        }
         mContext = context;
     }
 

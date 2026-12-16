@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Fixture is compiled only by the explicit provider-test Gradle property. -->
+    <application>
+        <provider
+            android:name="com.max2idea.android.limbo.files.SafFixtureProvider"
+            android:authorities="${applicationId}.saf-fixture"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

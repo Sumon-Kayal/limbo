@@ -1,4 +1,6 @@
 # Limbo Emulator (QEMU) for Android
+
+**Android host APKs:** ARM64 (`arm64-v8a`) only, Android 9 or newer. The x86, ARM, PowerPC and SPARC guest families remain available.
 #
 # For APK Downloads, Guides, and Help visit:
 # https://virtualmachinery.weebly.com

@@ -57,11 +57,15 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.widget.NestedScrollView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.limbo.emu.lib.R;
 import com.max2idea.android.limbo.dialog.DialogUtils;
 import com.max2idea.android.limbo.files.FileInstaller;
 import com.max2idea.android.limbo.files.FileUtils;
+import com.max2idea.android.limbo.files.SafTreeBridge;
 import com.max2idea.android.limbo.help.Help;
 import com.max2idea.android.limbo.install.Installer;
 import com.max2idea.android.limbo.keyboard.KeyboardUtils;
@@ -941,6 +945,19 @@ public class LimboActivity extends AppCompatActivity
         clearNotifications();
         setupStrictMode();
         setContentView(R.layout.limbo_main);
+        if (Build.VERSION.SDK_INT >= 35) {
+            View root = findViewById(R.id.main_layout);
+            final int left = root.getPaddingLeft(), top = root.getPaddingTop();
+            final int right = root.getPaddingRight(), bottom = root.getPaddingBottom();
+            ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(left + bars.left, top + bars.top,
+                        right + bars.right, bottom + bars.bottom);
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(root);
+        }
         setupWidgets();
         setupController();
         setupDiskMapping();
@@ -1159,6 +1176,15 @@ public class LimboActivity extends AppCompatActivity
     public void setupNativeLibs() {
         if (libLoaded)
             return;
+        // Modern APKs link GLib/Pixman/libffi into QEMU and compile the
+        // input JNI extensions into SDL2, instead of loading legacy shims.
+        if (SafTreeBridge.isEnabled(this)) {
+            System.loadLibrary("SDL2");
+            System.loadLibrary("limbo");
+            // Load QEMU only in VMExecutor so the loader controls its lifecycle.
+            libLoaded = true;
+            return;
+        }
         //Compatibility lib
         System.loadLibrary("compat-limbo");
 
@@ -1509,16 +1535,55 @@ public class LimboActivity extends AppCompatActivity
     }
 
     private boolean validateFiles() {
-        return FileUtils.fileValid(getMachine().getHdaImagePath())
-                && FileUtils.fileValid(getMachine().getHdbImagePath())
-                && FileUtils.fileValid(getMachine().getHdcImagePath())
-                && FileUtils.fileValid(getMachine().getHddImagePath())
-                && FileUtils.fileValid(getMachine().getFdaImagePath())
-                && FileUtils.fileValid(getMachine().getFdbImagePath())
-                && FileUtils.fileValid(getMachine().getSdImagePath())
-                && FileUtils.fileValid(getMachine().getCdImagePath())
-                && FileUtils.fileValid(getMachine().getKernel())
-                && FileUtils.fileValid(getMachine().getInitRd());
+        Machine machine = getMachine();
+        String[] paths = {machine.getHdaImagePath(), machine.getHdbImagePath(),
+                machine.getHdcImagePath(), machine.getHddImagePath(),
+                machine.getFdaImagePath(), machine.getFdbImagePath(),
+                machine.getSdImagePath(), machine.getCdImagePath(),
+                machine.getKernel(), machine.getInitRd()};
+        FileType[] types = {FileType.HDA, FileType.HDB, FileType.HDC, FileType.HDD,
+                FileType.FDA, FileType.FDB, FileType.SD, FileType.CDROM,
+                FileType.KERNEL, FileType.INITRD};
+        for (int i = 0; i < paths.length; i++) {
+            boolean readOnlyIso = paths[i] != null && paths[i].toLowerCase(java.util.Locale.ROOT).endsWith(".iso");
+            boolean requireWrite = !readOnlyIso && types[i] != FileType.CDROM
+                    && types[i] != FileType.KERNEL && types[i] != FileType.INITRD;
+            if (!FileUtils.fileValid(paths[i], requireWrite)) {
+                promptDiskReselection(machine, types[i], paths[i]);
+                return false;
+            }
+        }
+        String shared = machine.getSharedFolderPath();
+        if (Config.enableSharedFolder
+                && shared != null && !shared.isEmpty() && !shared.equals("None")
+                && (shared.startsWith("content://")
+                    ? !SafTreeBridge.isEnabled(this) || !SafTreeBridge.canAccess(shared)
+                    : Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!new File(shared).isDirectory()
+                        || !new File(shared).canRead() || !new File(shared).canWrite()))) {
+            promptDiskReselection(machine, FileType.SHARED_DIR, shared);
+            return false;
+        }
+        return true;
+    }
+
+    private void promptDiskReselection(Machine requestedMachine, FileType type, String path) {
+        // Validation runs on the Start worker. Dialogs and picker launches
+        // must run on the UI thread and must not target a newly selected VM.
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || getMachine() != requestedMachine) return;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.AccessDenied)
+                    .setMessage((path.startsWith("content://") ? FileUtils.getFullPathFromDocumentFilePath(path) : path) + "\n"
+                            + getString(R.string.PleaseReassingYourDiskFiles))
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        if (getMachine() != requestedMachine) return;
+                        browseFileType = type;
+                        LimboFileManager.browse(this, type, type == FileType.SHARED_DIR
+                                ? Config.OPEN_SHARED_DIR_REQUEST_CODE : Config.OPEN_IMAGE_FILE_REQUEST_CODE);
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        });
     }
 
     private void onStopButton(boolean exitApp) {
@@ -2344,7 +2409,11 @@ public class LimboActivity extends AppCompatActivity
         } else if (requestCode == Config.OPEN_SHARED_DIR_REQUEST_CODE || requestCode == Config.OPEN_SHARED_DIR_ASF_REQUEST_CODE) {
             String file;
             if (requestCode == Config.OPEN_SHARED_DIR_ASF_REQUEST_CODE) {
-                file = FileUtils.getFileUriFromIntent(this, data, true);
+                browseFileType = FileType.SHARED_DIR;
+                file = SafTreeBridge.isEnabled(this) ? SafTreeBridge.takeTree(this, data) : null;
+                if (file == null && data != null && data.getData() != null) {
+                    ToastUtils.toastShort(this, getString(R.string.AccessDeniedCannotRetrieveDirectory));
+                }
             } else {
                 browseFileType = FileUtils.getFileTypeFromIntent(this, data);
                 file = FileUtils.getDirPathFromIntent(this, data);

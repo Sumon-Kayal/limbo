@@ -1,0 +1,31 @@
+diff --git a/util/osdep.c b/util/osdep.c
+--- a/util/osdep.c
++++ b/util/osdep.c
+@@ -310,3 +310,24 @@
+-static int qemu_open_cloexec(const char *name, int flags, mode_t mode)
+-{
+-    int ret;
++#ifdef __ANDROID__
++/* Weak so that QEMU's standalone utility/test targets do not require the
++ * block-specific Android bridge. The embedded system emulator provides it. */
++extern int limbo_saf_open_disk(const char *, int) __attribute__((weak));
++#endif
++
++static int qemu_open_cloexec(const char *name, int flags, mode_t mode)
++{
++    int ret;
++#ifdef __ANDROID__
++    if (g_str_has_prefix(name, "/content//")) {
++        if (!limbo_saf_open_disk) {
++            errno = ENOSYS;
++            return -1;
++        }
++#ifdef O_DIRECT
++        if (flags & O_DIRECT) {
++            errno = EINVAL;
++            return -1;
++        }
++#endif
++        return limbo_saf_open_disk(name, flags);
++    }
++#endif
