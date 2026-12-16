@@ -1,0 +1,254 @@
+diff --git a/include/ui/console.h b/include/ui/console.h
+--- a/include/ui/console.h
++++ b/include/ui/console.h
+@@ -36,8 +36,15 @@
+ #define QEMU_CAPS_LOCK_LED   (1 << 2)
+ 
+ /* in ms */
+-#define GUI_REFRESH_INTERVAL_DEFAULT    30
+-#define GUI_REFRESH_INTERVAL_IDLE     3000
++#ifdef __LIMBO__
++extern int gui_refresh_interval_default;
++extern int gui_refresh_interval_idle;
++#define GUI_REFRESH_INTERVAL_DEFAULT gui_refresh_interval_default
++#define GUI_REFRESH_INTERVAL_IDLE gui_refresh_interval_idle
++#else
++#define GUI_REFRESH_INTERVAL_DEFAULT    30
++#define GUI_REFRESH_INTERVAL_IDLE     3000
++#endif
+ 
+ /* Color number is match to standard vga palette */
+ enum qemu_color_names {
+diff --git a/ui/console.c b/ui/console.c
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -96,7 +96,12 @@
+     notifier_list_notify(&ds->console_notifiers, &event);
+ }
+ 
+-static void gui_update(void *opaque)
++#ifdef __LIMBO__
++__attribute__((visibility("default"))) int gui_refresh_interval_default = 30;
++__attribute__((visibility("default"))) int gui_refresh_interval_idle = 300;
++#endif
++
++static void gui_update(void *opaque)
+ {
+     uint64_t interval = GUI_REFRESH_INTERVAL_IDLE;
+     uint64_t dcl_interval;
+diff --git a/ui/sdl2.c b/ui/sdl2.c
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -128,7 +128,13 @@
+ #endif
+     } else {
+         /* The SDL renderer is only used by sdl2-2D, when OpenGL is disabled */
+-        scon->real_renderer = SDL_CreateRenderer(scon->real_window, -1, 0);
++#if defined(__LIMBO_SDL_FORCE_SOFTWARE_RENDERING__)
++        scon->real_renderer = SDL_CreateRenderer(scon->real_window, -1, SDL_RENDERER_SOFTWARE);
++#elif defined(__LIMBO_SDL_FORCE_HARDWARE_RENDERING__)
++        scon->real_renderer = SDL_CreateRenderer(scon->real_window, -1, SDL_RENDERER_ACCELERATED);
++#else
++        scon->real_renderer = SDL_CreateRenderer(scon->real_window, -1, 0);
++#endif
+     }
+ 
+     sdl_update_caption(scon);
+@@ -322,9 +328,14 @@
+         [INPUT_BUTTON_SIDE]       = SDL_BUTTON(SDL_BUTTON_X1),
+         [INPUT_BUTTON_EXTRA]      = SDL_BUTTON(SDL_BUTTON_X2)
+     };
+-    static uint32_t prev_state;
+-
+-    if (prev_state != state) {
++    static uint32_t prev_state;
++
++#ifdef __LIMBO__
++    if (!scon) {
++        return;
++    }
++#endif
++    if (prev_state != state) {
+         qemu_input_update_buttons(scon->dcl.con, bmap, prev_state, state);
+         prev_state = state;
+     }
+@@ -898,7 +909,11 @@
+ #endif
+ }
+ 
+-static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
++#ifdef __LIMBO__
++__attribute__((visibility("default"))) int limbo_sdl_scale_hint = -1;
++#endif
++
++static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
+ {
+     uint8_t data = 0;
+     int i;
+@@ -912,7 +927,12 @@
+         SDL_LogSetAllPriority(SDL_LOG_PRIORITY_VERBOSE);
+     }
+ 
+-    if (SDL_Init(SDL_INIT_VIDEO)) {
++#ifdef __LIMBO__
++    if (limbo_sdl_scale_hint == 1) {
++        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
++    }
++#endif
++    if (SDL_Init(SDL_INIT_VIDEO)) {
+         fprintf(stderr, "Could not initialize SDL(%s) - exiting\n",
+                 SDL_GetError());
+         exit(1);
+diff --git a/ui/vnc.c b/ui/vnc.c
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -58,8 +58,15 @@
+ #include "io/dns-resolver.h"
+ #include "monitor/monitor.h"
+ 
+-#define VNC_REFRESH_INTERVAL_BASE GUI_REFRESH_INTERVAL_DEFAULT
+-#define VNC_REFRESH_INTERVAL_INC  50
++#ifdef __LIMBO__
++__attribute__((visibility("default"))) int vnc_refresh_interval_base = 30;
++__attribute__((visibility("default"))) int vnc_refresh_interval_inc = 30;
++#define VNC_REFRESH_INTERVAL_BASE vnc_refresh_interval_base
++#define VNC_REFRESH_INTERVAL_INC vnc_refresh_interval_inc
++#else
++#define VNC_REFRESH_INTERVAL_BASE GUI_REFRESH_INTERVAL_DEFAULT
++#define VNC_REFRESH_INTERVAL_INC  50
++#endif
+ #define VNC_REFRESH_INTERVAL_MAX  GUI_REFRESH_INTERVAL_IDLE
+ static const struct timeval VNC_REFRESH_STATS = { 0, 500000 };
+ static const struct timeval VNC_REFRESH_LOSSY = { 2, 0 };
+@@ -2012,7 +2019,45 @@
+     return QKeyCode_str(qemu_input_key_number_to_qcode(keycode));
+ }
+ 
+-static void key_event(VncState *vs, bool down, uint32_t sym)
++// LIMBO: some keys from android keyboards need SHIFT
++#ifdef __ANDROID__
++static bool keyNeedsShift(VncState *vs, int down,
++                          uint32_t sym, uint16_t keycode) {
++	int meta_sym = 0;	
++	int meta_keycode = 0;
++	
++	if ((sym >= 123 && sym <= 126)
++	|| (sym >= 33 && sym <= 38)
++	|| (sym >= 40 && sym < 44)
++	|| (sym >= 62 && sym <= 64)
++	|| (sym >= 94 && sym <= 95)
++	|| sym == 58 || sym == 60) {
++		meta_sym = 65505;
++		meta_keycode = 42;
++		if(sym == 60) {
++			sym = 44;
++			keycode = 51;
++		}
++	} else {
++		return false;
++	}
++	
++    bool synthetic_shift = down &&
++        !qkbd_state_modifier_get(vs->vd->kbd, QKBD_MOD_SHIFT);
++    if (synthetic_shift) {
++        do_key_event(vs, true, meta_keycode, meta_sym);
++    }
++    do_key_event(vs, down, keycode, sym);
++    if (synthetic_shift) {
++        do_key_event(vs, false, meta_keycode, meta_sym);
++    }
++			
++	return true;
++}
++#endif
++//LIMBO
++
++static void key_event(VncState *vs, bool down, uint32_t sym)
+ {
+     int keycode;
+     int lsym = sym;
+@@ -2023,8 +2068,13 @@
+ 
+     keycode = keysym2scancode(vs->vd->kbd_layout, lsym & 0xFFFF,
+                               vs->vd->kbd, down) & SCANCODE_KEYMASK;
+-    trace_vnc_key_event_map(down, sym, keycode, code2name(keycode));
+-    do_key_event(vs, down, keycode, sym);
++    trace_vnc_key_event_map(down, sym, keycode, code2name(keycode));
++#ifdef __ANDROID__
++    if (keyNeedsShift(vs, down, sym, keycode)) {
++        return;
++    }
++#endif
++    do_key_event(vs, down, keycode, sym);
+ }
+ 
+ static void ext_key_event(VncState *vs, bool down,
+diff --git a/hw/display/vga.c b/hw/display/vga.c
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -1496,7 +1496,14 @@
+ /*
+  * graphic modes
+  */
+-static void vga_draw_graphic(VGACommonState *s, int full_update)
++#ifdef __LIMBO__
++__attribute__((visibility("default"))) int limbo_vga_full_update;
++#endif
++
++static void vga_draw_graphic(VGACommonState *s, int full_update)
+ {
+     DisplaySurface *surface = qemu_console_surface(s->con);
+     int y1, y, update, linesize, y_start, double_scan, mask, depth;
++#ifdef __LIMBO__
++    bool limbo_refresh = qatomic_xchg(&limbo_vga_full_update, 0) != 0;
++#endif
+@@ -1727,7 +1734,10 @@
+                                                       page0, page1 - page0);
+         }
+         /* explicit invalidation for the hardware cursor (cirrus only) */
+-        update |= vga_scanline_invalidated(s, y);
++        update |= vga_scanline_invalidated(s, y);
++#ifdef __LIMBO__
++        update |= limbo_refresh;
++#endif
+         if (update) {
+             if (y_start < 0)
+                 y_start = y;
+diff --git a/audio/audio.c b/audio/audio.c
+--- a/audio/audio.c
++++ b/audio/audio.c
+@@ -250,7 +250,11 @@
+ 
+     if (!pdo->has_frequency) {
+         pdo->has_frequency = true;
+-        pdo->frequency = 44100;
++#ifdef __LIMBO__
++        pdo->frequency = 22050;
++#else
++        pdo->frequency = 44100;
++#endif
+     }
+     if (!pdo->has_channels) {
+         pdo->has_channels = true;
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -121,10 +121,14 @@
+                                       SDL_TEXTUREACCESS_STREAMING,
+                                       surface_width(new_surface),
+                                       surface_height(new_surface));
+-    sdl2_2d_redraw(scon);
+-}
+-
+-void sdl2_2d_refresh(DisplayChangeListener *dcl)
++    sdl2_2d_redraw(scon);
++#ifdef __LIMBO__
++    extern void limbo_saf_resolution(int width, int height);
++    limbo_saf_resolution(surface_width(new_surface), surface_height(new_surface));
++#endif
++}
++
++void sdl2_2d_refresh(DisplayChangeListener *dcl)
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 

@@ -50,6 +50,7 @@ import android.widget.SeekBar;
 import android.widget.SeekBar.OnSeekBarChangeListener;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.widget.Toolbar;
 
@@ -442,8 +443,10 @@ public class LimboSDLActivity extends SDLActivity
         if (event.getAction() == KeyEvent.ACTION_MULTIPLE && event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN) {
             sendText(event.getCharacters());
             return true;
-        } else if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_DOWN) {
-            onBackPressed();
+        } else if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                onBackPressed();
+            }
             return true;
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -486,6 +489,12 @@ public class LimboSDLActivity extends SDLActivity
         setupWidgets();
         setupListeners();
         setupToolBar();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                LimboSDLActivity.this.onBackPressed();
+            }
+        });
         showHints();
         ScreenUtils.updateOrientation(this, -1);
         checkPendingActions();

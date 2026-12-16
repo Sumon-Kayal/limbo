@@ -182,18 +182,23 @@ public class FileUtils {
     }
 
     public static boolean fileValid(String path) {
-        if (path == null || path.equals(""))
-            return true;
+        return fileValid(path, path != null && !path.toLowerCase(java.util.Locale.ROOT).endsWith(".iso"));
+    }
+
+    public static boolean fileValid(String path, boolean requireWrite) {
+        if (path == null || path.isEmpty() || path.equals("None")) return true;
         if (path.startsWith("content://") || path.startsWith("/content/")) {
-            int fd = get_fd(path);
-            if (fd <= 0)
-                return false;
-        } else {
-            File file = new File(path);
-            file.setWritable(true);
-            return file.exists();
+            try (android.os.ParcelFileDescriptor fd = LimboApplication.getInstance()
+                    .getContentResolver().openFileDescriptor(
+                            android.net.Uri.parse(decodeDocumentFilePath(path)),
+                            requireWrite ? "rw" : "r")) {
+                if (fd == null) return false;
+                android.system.Os.lseek(fd.getFileDescriptor(), 0, android.system.OsConstants.SEEK_SET);
+                return true;
+            } catch (Exception e) { return false; }
         }
-        return true;
+        File file = new File(path);
+        return file.isFile() && file.canRead() && (!requireWrite || file.canWrite());
     }
 
     //TODO: we should pass the modes from the backend and translate them
@@ -534,7 +539,7 @@ public class FileUtils {
 
 
     public static String getFileUriFromIntent(Activity activity, Intent data, boolean write) {
-        if (data == null)
+        if (data == null || data.getData() == null)
             return null;
 
         Uri uri = data.getData();
@@ -558,7 +563,7 @@ public class FileUtils {
     }
 
     public static String getDirPathFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         String file = b.getString("currDir");
@@ -567,7 +572,7 @@ public class FileUtils {
 
 
     public static String getFilePathFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         String file = b.getString("file");
@@ -575,7 +580,7 @@ public class FileUtils {
     }
 
     public static FileType getFileTypeFromIntent(Activity activity, Intent data) {
-        if (data == null)
+        if (data == null || data.getExtras() == null)
             return null;
         Bundle b = data.getExtras();
         FileType fileType = (FileType) b.getSerializable("fileType");
@@ -595,7 +600,7 @@ public class FileUtils {
                     Uri exportDirUri = Uri.parse(logFileDestDir);
                     Uri fileCreatedUri = FileUtils.saveLogFileSDCard(activity,
                             exportDirUri);
-                    displayName = FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
+                    displayName = fileCreatedUri == null ? null : FileUtils.getFullPathFromDocumentFilePath(fileCreatedUri.toString());
                 } else {
                     String filePath = FileUtils.saveLogFileLegacy(activity, logFileDestDir);
                     displayName = filePath;

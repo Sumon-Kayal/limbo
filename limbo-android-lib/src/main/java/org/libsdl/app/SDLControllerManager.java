@@ -17,6 +17,9 @@ public class SDLControllerManager
     public static native int nativeSetupJNI();
 
     public static native int nativeAddJoystick(int device_id, String name, String desc,
+                                               int vendor, int product, boolean accelerometer,
+                                               int buttonMask, int axes, int axisMask, int hats, int balls);
+    public static native int nativeAddJoystick(int device_id, String name, String desc,
                                                int is_accelerometer, int nbuttons,
                                                int naxes, int nhats, int nballs);
     public static native int nativeRemoveJoystick(int device_id);
@@ -76,6 +79,12 @@ public class SDLControllerManager
      */
     public static void hapticRun(int device_id, int length) {
         mHapticHandler.run(device_id, length);
+    }
+    public static void hapticRun(int device_id, float intensity, int length) {
+        mHapticHandler.run(device_id, intensity, length);
+    }
+    public static void hapticStop(int device_id) {
+        mHapticHandler.stop(device_id);
     }
 
     // Check if a given device is considered a possible SDL joystick
@@ -187,8 +196,14 @@ class SDLJoystickHandler_API12 extends SDLJoystickHandler {
                     }
 
                     mJoysticks.add(joystick);
-                    SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc, 0, -1,
-                            joystick.axes.size(), joystick.hats.size()/2, 0);
+                    if (SDLActivity.hasModernSDL()) {
+                        SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
+                                joystickDevice.getVendorId(), joystickDevice.getProductId(), false, -1,
+                                joystick.axes.size(), axisMask(joystick.axes), joystick.hats.size()/2, 0);
+                    } else {
+                        SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
+                                0, -1, joystick.axes.size(), joystick.hats.size()/2, 0);
+                    }
                 }
             }
         }
@@ -216,6 +231,13 @@ class SDLJoystickHandler_API12 extends SDLJoystickHandler {
                 }
             }
         }
+    }
+
+    // SDL2's Android mapping uses paired axes and the actual axis count.
+    private static int axisMask(List<InputDevice.MotionRange> ranges) {
+        int count = ranges.size();
+        return (count >= 2 ? 0x0003 : 0) | (count >= 4 ? 0x000c : 0)
+                | (count >= 6 ? 0x0030 : 0);
     }
 
     protected SDLJoystick getJoystick(int device_id) {
@@ -295,6 +317,20 @@ class SDLHapticHandler {
         if (haptic != null) {
             haptic.vib.vibrate (length);
         }
+    }
+
+    public void run(int device_id, float intensity, int length) {
+        SDLHaptic haptic = getHaptic(device_id);
+        if (haptic == null) return;
+        if (!(intensity > 0) || length <= 0) { haptic.vib.cancel(); return; }
+        int amplitude = Math.max(1, Math.round(Math.min(1f, intensity) * 255));
+        haptic.vib.vibrate(VibrationEffect.createOneShot(length,
+                haptic.vib.hasAmplitudeControl() ? amplitude : VibrationEffect.DEFAULT_AMPLITUDE));
+    }
+
+    public void stop(int deviceId) {
+        SDLHaptic haptic = getHaptic(deviceId);
+        if (haptic != null) haptic.vib.cancel();
     }
 
     public void pollHapticDevices() {
@@ -409,14 +445,14 @@ class SDLGenericMotionListener_API12 implements View.OnGenericMotionListener {
                     case MotionEvent.ACTION_SCROLL:
                         x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
                         y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                        SDLActivity.onNativeMouse(0, action, x, y);
+                        SDLActivity.sendNativeMouse(0, action, x, y);
                         return true;
 
                     case MotionEvent.ACTION_HOVER_MOVE:
                         x = event.getX(0);
                         y = event.getY(0);
 
-                        SDLActivity.onNativeMouse(0, action, x, y);
+                        SDLActivity.sendNativeMouse(0, action, x, y);
                         return true;
 
                     default:

@@ -1,0 +1,113 @@
+name: Test Debug Signed Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      guest_architecture:
+        description: Emulated machine family
+        type: choice
+        required: true
+        default: x86
+        options: [x86, arm, ppc, sparc, all]
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Select ARM64 guest combinations
+        id: matrix
+        env:
+          GUEST: ${{ inputs.guest_architecture }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          guests = ["x86", "arm", "ppc", "sparc"]
+          g = os.environ["GUEST"]
+          assert g in guests + ["all"]
+          matrix = {"include": [{"abi": "arm64-v8a", "guest": b}
+                    for b in (guests if g == "all" else [g])]}
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+          PY
+
+  debug-apk:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify pinned Gradle wrapper checksum
+        run: sha256sum --check gradle/wrapper/gradle-wrapper.jar.sha256
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370'
+      - name: Install native cross-build dependencies
+        run: |
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          if [ ! -f "$ndk/sources/android/cpufeatures/cpu-features.c" ]; then
+            sdkmanager 'ndk;28.2.13676358'
+            echo "ANDROID_CPUFEATURES_DIR=$ANDROID_HOME/ndk/28.2.13676358/sources/android/cpufeatures" >> "$GITHUB_ENV"
+          fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config ninja-build cmake meson python3-venv autoconf automake libtool gettext bison flex
+          python3 -m venv "$RUNNER_TEMP/limbo-engine"
+          "$RUNNER_TEMP/limbo-engine/bin/pip" install 'meson>=1.5,<2' ninja
+          echo "$RUNNER_TEMP/limbo-engine/bin" >> "$GITHUB_PATH"
+      - name: Build and validate the selected modern native package
+        env:
+          ABI: ${{ matrix.abi }}
+          GUEST: ${{ matrix.guest }}
+        run: bash scripts/build-modern-package.sh "$ABI" "$GUEST" "$RUNNER_TEMP/limbo-native"
+      - name: Build selected debug-signed APK
+        env:
+          ABI: ${{ matrix.abi }}
+          GUEST: ${{ matrix.guest }}
+        run: |
+          bash gradlew --no-daemon "-PlimboHostAbi=$ABI" "-PlimboNativeStage=$RUNNER_TEMP/limbo-native/package" ":limbo-android-$GUEST:assembleDebug"
+      - name: Validate native contents and debug signature
+        env:
+          ABI: ${{ matrix.abi }}
+          GUEST: ${{ matrix.guest }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find "limbo-android-$GUEST/build/outputs/apk/debug" -type f -name '*.apk')
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::error::Expected one debug APK, found ${#apks[@]}"
+            exit 1
+          fi
+          apk="${apks[0]}"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk"
+          python3 scripts/verify-debug-apk.py "$apk" "$ABI" "$GUEST" --require-saf
+          mkdir -p "dist"
+          cp "$apk" "dist/Limbo-$GUEST-$ABI-debug.apk"
+          (
+            cd dist
+            sha256sum "Limbo-$GUEST-$ABI-debug.apk" > SHA256SUMS
+            tar -czf "Limbo-$GUEST-$ABI-debug.tar.gz" "Limbo-$GUEST-$ABI-debug.apk" SHA256SUMS
+          )
+      - name: Upload verified debug test release
+        uses: actions/upload-artifact@v7
+        with:
+          name: Limbo-${{ matrix.guest }}-${{ matrix.abi }}-debug
+          path: dist/Limbo-${{ matrix.guest }}-${{ matrix.abi }}-debug.tar.gz
+          if-no-files-found: error
+          retention-days: 3

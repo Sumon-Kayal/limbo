@@ -2,11 +2,16 @@
 
 buildscript {
     repositories {
-        jcenter()
+        // Android build tooling is published in Google Maven, not Central.
         google()
+        mavenCentral {
+            content {
+                excludeGroupByRegex('com[.]android[.]tools([.].*)?')
+            }
+        }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:4.1.1'
+        classpath 'com.android.tools.build:gradle:9.5.3'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
@@ -16,7 +21,7 @@ buildscript {
 allprojects {
     repositories {
         google()
-        jcenter()
+        mavenCentral()
     }
 
 //    gradle.projectsEvaluated {
@@ -27,8 +32,8 @@ allprojects {
 
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
 }
 
 apply plugin: 'idea'

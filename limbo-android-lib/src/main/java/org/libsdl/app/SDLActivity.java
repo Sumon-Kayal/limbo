@@ -15,6 +15,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.RelativeLayout;
+import android.widget.Toast;
+import android.net.Uri;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -306,6 +308,7 @@ public class SDLActivity
         //XXX: don't stop the sdl running
         if(SDLActivity.mSuspendOnly) {
             Thread currSDLThread = mSDLThread;
+            SDLAudioManager.release(this);
             SDLActivity.initialize();
             SDLActivity.mExitCalledFromJava = true;
             if(currSDLThread!=null)
@@ -327,7 +330,8 @@ public class SDLActivity
 
         // Send a quit message to the application
         SDLActivity.mExitCalledFromJava = true;
-        SDLActivity.nativeQuit();
+        if (hasModernSDL()) SDLActivity.nativeSendQuit();
+        else SDLActivity.nativeQuit();
 
         // Now wait for the SDL thread to quit
         if (SDLActivity.mSDLThread != null) {
@@ -341,6 +345,8 @@ public class SDLActivity
             //Log.v(TAG, "Finished waiting for SDL thread");
         }
 
+        if (hasModernSDL()) SDLActivity.nativeQuit();
+        SDLAudioManager.release(this);
         super.onDestroy();
 
         // Reset everything in case the user re opens the app
@@ -537,17 +543,278 @@ public class SDLActivity
 
     // C functions we call
     public static native int nativeSetupJNI();
+
+    private static final SparseArray<PointerIcon> mCursors = new SparseArray<>();
+    private static int mLastCursorID;
+    public static boolean isTablet() {
+        Context c = getContext();
+        return c != null && c.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+    public static void manualBackButton() {
+        final SDLActivity activity = mSingleton;
+        if (activity != null) activity.runOnUiThread(() -> {
+            if (mSingleton == activity && !activity.isDestroyed() && !activity.isFinishing())
+                activity.getOnBackPressedDispatcher().onBackPressed();
+        });
+    }
+    public static boolean supportsRelativeMouse() { return mSurface != null; }
+    public static boolean setRelativeMouseEnabled(boolean enabled) {
+        // Preserve Limbo's existing native mouse-event path, rather than
+        // capture the Android pointer and disrupt its touch/keymap controls.
+        return !enabled;
+    }
+    public static boolean setSystemCursor(int cursorID) {
+        if (mSurface == null || getContext() == null) return false;
+        int[] types = {1000, 1008, 1004, 1007, 1004, 1017, 1016, 1014, 1015, 1020, 1012, 1002};
+        if (cursorID < 0 || cursorID >= types.length) return false;
+        try {
+            mSurface.setPointerIcon(PointerIcon.getSystemIcon(getContext(), types[cursorID]));
+            return true;
+        } catch (RuntimeException e) { return false; }
+    }
+    public static void requestPermission(String permission, int requestCode) {
+        final SDLActivity activity = mSingleton;
+        if (activity == null) { nativePermissionResult(requestCode, false); return; }
+        activity.runOnUiThread(() -> {
+            if (mSingleton != activity || activity.isDestroyed() || activity.isFinishing()) {
+                nativePermissionResult(requestCode, false);
+            } else if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                nativePermissionResult(requestCode, true);
+            } else {
+                activity.requestPermissions(new String[]{permission}, requestCode);
+            }
+        });
+    }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        nativePermissionResult(requestCode, results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+    }
+
+    public static int createCustomCursor(int[] colors, int width, int height, int hotSpotX, int hotSpotY) {
+        Bitmap bitmap = Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888);
+        ++mLastCursorID;
+
+        if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
+            try {
+                mCursors.put(mLastCursorID, PointerIcon.create(bitmap, hotSpotX, hotSpotY));
+            } catch (Exception e) {
+                return 0;
+            }
+        } else {
+            return 0;
+        }
+        return mLastCursorID;
+    }
+
+    public static void destroyCustomCursor(int cursorID) {
+        if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
+            try {
+                mCursors.remove(cursorID);
+            } catch (Exception e) {
+            }
+        }
+        return;
+    }
+
+    public static void initTouch() {
+        int[] ids = InputDevice.getDeviceIds();
+
+        for (int id : ids) {
+            InputDevice device = InputDevice.getDevice(id);
+            /* Allow SOURCE_TOUCHSCREEN and also Virtual InputDevices because they can send TOUCHSCREEN events */
+            if (device != null && ((device.getSources() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN
+                    || device.isVirtual())) {
+
+                int touchDevId = device.getId();
+                /*
+                 * Prevent id to be -1, since it's used in SDL internal for synthetic events
+                 * Appears when using Android emulator, eg:
+                 *  adb shell input mouse tap 100 100
+                 *  adb shell input touchscreen tap 100 100
+                 */
+                if (touchDevId < 0) {
+                    touchDevId -= 1;
+                }
+                nativeAddTouch(touchDevId, device.getName());
+            }
+        }
+    }
+
+    public static boolean isChromebook() {
+        if (getContext() == null) {
+            return false;
+        }
+        return getContext().getPackageManager().hasSystemFeature("org.chromium.arc.device_management");
+    }
+
+    public static boolean isDeXMode() {
+        if (Build.VERSION.SDK_INT < 24 /* Android 7.0 (N) */) {
+            return false;
+        }
+        try {
+            final Configuration config = getContext().getResources().getConfiguration();
+            final Class<?> configClass = config.getClass();
+            return configClass.getField("SEM_DESKTOP_MODE_ENABLED").getInt(configClass)
+                    == configClass.getField("semDesktopModeEnabled").getInt(config);
+        } catch(Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void minimizeWindow() {
+
+        if (mSingleton == null) {
+            return;
+        }
+
+        Intent startMain = new Intent(Intent.ACTION_MAIN);
+        startMain.addCategory(Intent.CATEGORY_HOME);
+        startMain.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        mSingleton.startActivity(startMain);
+    }
+
+    public static int openURL(String url)
+    {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setData(Uri.parse(url));
+
+            int flags = Intent.FLAG_ACTIVITY_NO_HISTORY | Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
+            if (Build.VERSION.SDK_INT >= 21 /* Android 5.0 (LOLLIPOP) */) {
+                flags |= Intent.FLAG_ACTIVITY_NEW_DOCUMENT;
+            } else {
+                flags |= Intent.FLAG_ACTIVITY_CLEAR_WHEN_TASK_RESET;
+            }
+            i.addFlags(flags);
+
+            mSingleton.startActivity(i);
+        } catch (Exception ex) {
+            return -1;
+        }
+        return 0;
+    }
+
+    public static int showToast(String message, int duration, int gravity, int xOffset, int yOffset)
+    {
+        if(null == mSingleton) {
+            return - 1;
+        }
+
+        try
+        {
+            class OneShotTask implements Runnable {
+                String mMessage;
+                int mDuration;
+                int mGravity;
+                int mXOffset;
+                int mYOffset;
+
+                OneShotTask(String message, int duration, int gravity, int xOffset, int yOffset) {
+                    mMessage  = message;
+                    mDuration = duration;
+                    mGravity  = gravity;
+                    mXOffset  = xOffset;
+                    mYOffset  = yOffset;
+                }
+
+                public void run() {
+                    try
+                    {
+                        Toast toast = Toast.makeText(mSingleton, mMessage, mDuration);
+                        if (mGravity >= 0) {
+                            toast.setGravity(mGravity, mXOffset, mYOffset);
+                        }
+                        toast.show();
+                    } catch(Exception ex) {
+                        Log.e(TAG, ex.getMessage());
+                    }
+                }
+            }
+            mSingleton.runOnUiThread(new OneShotTask(message, duration, gravity, xOffset, yOffset));
+        } catch(Exception ex) {
+            return -1;
+        }
+        return 0;
+    }
+
+    public static boolean setCustomCursor(int cursorID) {
+
+        if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
+            try {
+                mSurface.setPointerIcon(mCursors.get(cursorID));
+            } catch (Exception e) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    public static boolean shouldMinimizeOnFocusLoss() {
+/*
+        if (Build.VERSION.SDK_INT >= 24) {
+            if (mSingleton == null) {
+                return true;
+            }
+
+            if (mSingleton.isInMultiWindowMode()) {
+                return false;
+            }
+
+            if (mSingleton.isInPictureInPictureMode()) {
+                return false;
+            }
+        }
+
+        return true;
+*/
+        return false;
+    }
+
     public static native int nativeRunMain(String library, String function, Object arguments);
     public static native void nativeLowMemory();
     public static native void nativeQuit();
     public static native void nativePause();
     public static native void nativeResume();
     public static native void onNativeDropFile(String filename);
+    public static native String nativeGetVersion();
+    public static native void nativeSetScreenResolution(int surfaceWidth, int surfaceHeight,
+            int deviceWidth, int deviceHeight, float rate);
+    public static native void onNativeResize();
+    public static native void onNativeSurfaceCreated();
+    public static native boolean onNativeSoftReturnKey();
+    public static native void onNativeLocaleChanged();
+    public static native void nativeSendQuit();
+    public static native void nativeFocusChanged(boolean focused);
+    public static native boolean nativeGetHintBoolean(String name, boolean fallback);
+    public static native void onNativeOrientationChanged(int orientation);
+    public static native void nativeAddTouch(int id, String name);
+    public static native void nativePermissionResult(int request, boolean granted);
+
+    public static boolean hasModernSDL() {
+        try { return nativeGetVersion() != null; }
+        catch (UnsatisfiedLinkError e) { return false; }
+    }
+
     public static native void onNativeResize(int x, int y, int format, float rate);
+    public static void sendNativeResize(int x, int y, int format, float rate) {
+        if (hasModernSDL()) {
+            nativeSetScreenResolution(x, y, x, y, rate);
+            onNativeResize();
+        } else {
+            onNativeResize(x, y, format, rate);
+        }
+    }
     public static native void onNativeKeyDown(int keycode);
     public static native void onNativeKeyUp(int keycode);
     public static native void onNativeKeyboardFocusLost();
+    public static native void onNativeMouse(int button, int action, float x, float y, boolean relative);
     public static native void onNativeMouse(int button, int action, float x, float y);
+    public static void sendNativeMouse(int button, int action, float x, float y) {
+        if (hasModernSDL()) onNativeMouse(button, action, x, y, false);
+        else onNativeMouse(button, action, x, y);
+    }
     public static native void onNativeTouch(int touchDevId, int pointerFingerId,
                                             int action, float x,
                                             float y, float p);
@@ -1186,6 +1453,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     public void surfaceCreated(SurfaceHolder holder) {
         Log.v("SDL", "surfaceCreated()");
         holder.setType(SurfaceHolder.SURFACE_TYPE_GPU);
+        if (SDLActivity.hasModernSDL()) SDLActivity.onNativeSurfaceCreated();
     }
 
     // Called when we lose the surface
@@ -1254,7 +1522,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         mWidth = width;
         mHeight = height;
-        SDLActivity.onNativeResize(width, height, sdlFormat, mDisplay.getRefreshRate());
+        SDLActivity.sendNativeResize(width, height, sdlFormat, mDisplay.getRefreshRate());
         Log.v("SDL", "Window size: " + width + "x" + height);
 
 
@@ -1381,7 +1649,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                     mouseButton = 1;    // oh well.
                 }
             }
-            SDLActivity.onNativeMouse(mouseButton, action, event.getX(0), event.getY(0));
+            SDLActivity.sendNativeMouse(mouseButton, action, event.getX(0), event.getY(0));
         } else {
             switch(action) {
                 case MotionEvent.ACTION_MOVE:
@@ -1611,16 +1879,17 @@ class SDLInputConnection extends BaseInputConnection {
     @Override
     public boolean setComposingText(CharSequence text, int newCursorPosition) {
 
-        nativeSetComposingText(text.toString(), newCursorPosition);
+        if (!SDLActivity.hasModernSDL()) nativeSetComposingText(text.toString(), newCursorPosition);
 
         return super.setComposingText(text, newCursorPosition);
     }
 
     public static native void nativeCommitText(String text, int newCursorPosition);
 
-    public native void nativeGenerateScancodeForUnichar(char c);
-
+    public static native void nativeGenerateScancodeForUnichar(char c);
     public native void nativeSetComposingText(String text, int newCursorPosition);
+
+
 
     @Override
     public boolean deleteSurroundingText(int beforeLength, int afterLength) {

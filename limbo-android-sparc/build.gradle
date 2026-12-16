@@ -1,27 +1,51 @@
 apply plugin: 'com.android.application'
 
 android {
-    compileSdkVersion 29
-    buildToolsVersion "29.0.3"
+    namespace 'com.limbo.emu.main.sparc'
+    ndkVersion '30.0.16248370'
+    buildToolsVersion '36.0.0'
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    compileSdk 36
+
 
     defaultConfig {
+        versionCode 60001
+        versionName '6.0.1-sparc'
         applicationId "com.limbo.emu.main.sparc"
-        minSdkVersion 21
-        targetSdkVersion 29
-        ndk { abiFilters "armeabi-v7a","arm64-v8a", "x86", "x86_64" }
+        minSdk 28
+        targetSdk 36
+        ndk {
+            def supportedAbis = ["arm64-v8a"]
+            def selectedAbi = providers.gradleProperty("limboHostAbi").orNull
+            if (selectedAbi != null && !supportedAbis.contains(selectedAbi)) {
+                throw new GradleException("Unsupported Limbo host ABI: " + selectedAbi)
+            }
+            abiFilters.addAll(selectedAbi == null ? supportedAbis : [selectedAbi])
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.txt'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.txt'
         }
     }
-    lintOptions {
+    lint {
         abortOnError false
         disable 'MissingTranslation'
     }
     sourceSets {
+        debug {
+            def modernStage = providers.gradleProperty('limboNativeStage').orNull
+            if (modernStage != null) {
+                assets.srcDir(new File(modernStage, 'assets'))
+                jniLibs.srcDir(new File(modernStage, 'jniLibs'))
+            }
+        }
         main {
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
@@ -31,7 +55,7 @@ android {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
 
-    implementation 'androidx.appcompat:appcompat:1.1.0'
+    implementation 'androidx.appcompat:appcompat:1.8.0'
 
     implementation project(':limbo-android-lib')
 }

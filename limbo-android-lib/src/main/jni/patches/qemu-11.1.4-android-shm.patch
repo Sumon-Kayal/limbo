@@ -1,0 +1,88 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -1371,7 +1371,10 @@
+-rt = not_found
+-if host_os != 'windows'
+-  have_shm_open = cc.has_function('shm_open')
+-  if not have_shm_open
+-    rt = cc.find_library('rt', required: true)
+-  endif
+-endif
++rt = not_found
++if cc.get_define('__ANDROID__') != ''
++  # Bionic supplies Android SharedMemory in libandroid, not librt.
++  rt = cc.find_library('android', required: true)
++elif host_os != 'windows'
++  have_shm_open = cc.has_function('shm_open')
++  if not have_shm_open
++    rt = cc.find_library('rt', required: true)
++  endif
++endif
+diff --git a/util/oslib-posix.c b/util/oslib-posix.c
+--- a/util/oslib-posix.c
++++ b/util/oslib-posix.c
+@@ -62,1 +62,5 @@
+-#include "qemu/mmap-alloc.h"
++#include "qemu/mmap-alloc.h"
++#ifdef __ANDROID__
++#include "qemu/memfd.h"
++#include <android/sharedmem.h>
++#endif
+@@ -985,3 +989,33 @@
+-int qemu_shm_alloc(size_t size, Error **errp)
+-{
+-    g_autoptr(GString) shm_name = g_string_new(NULL);
++int qemu_shm_alloc(size_t size, Error **errp)
++{
++#ifdef __ANDROID__
++    Error *memfd_err = NULL;
++    int fd = qemu_memfd_create("qemu-shm", size, false, 0, 0, &memfd_err);
++    if (fd >= 0) {
++        return fd;
++    }
++    /* Android API 26+ can allocate ashmem on older kernels. QEMU's
++     * file-backed RAM path requires a sized, seekable descriptor. */
++    fd = ASharedMemory_create("qemu-shm", size);
++    if (fd >= 0) {
++        /* Ashmem creates its backing file on first mmap. */
++        if (size && ASharedMemory_getSize(fd) >= size) {
++            void *probe = mmap(NULL, size, PROT_READ | PROT_WRITE,
++                               MAP_SHARED, fd, 0);
++            if (probe != MAP_FAILED) {
++                bool valid = lseek(fd, 0, SEEK_END) >= (off_t)size &&
++                    fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
++                munmap(probe, size);
++                if (valid) {
++                    error_free(memfd_err);
++                    return fd;
++                }
++            }
++        }
++        close(fd);
++    }
++    error_propagate(errp, memfd_err);
++    error_prepend(errp, "Android SharedMemory fallback unavailable: ");
++    return -1;
++#else
++    g_autoptr(GString) shm_name = g_string_new(NULL);
+@@ -1027,9 +1061,10 @@
+-    if (ftruncate(fd, size) == -1) {
+-        error_setg_errno(errp, errno,
+-                         "failed to resize POSIX shared memory to %zu", size);
+-        close(fd);
+-        return -1;
+-    }
+-
+-    return fd;
+-}
++    if (ftruncate(fd, size) == -1) {
++        error_setg_errno(errp, errno,
++                         "failed to resize POSIX shared memory to %zu", size);
++        close(fd);
++        return -1;
++    }
++
++    return fd;
++#endif
++}

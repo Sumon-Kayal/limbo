@@ -132,7 +132,18 @@ export
 
 .PHONY: limbo clean distclean clean-ndk createdirs clean-ffi clean-glib clean-qemu clean-pixman
 
-default: limbo
+.PHONY: modern-check
+
+# Modern source build is an independent check, not a JNI-packaged emulator.
+# Keep the legacy build explicit so it cannot be mistaken for the upgraded app.
+default: modern-check
+
+modern-check:
+	@ndk="$${ANDROID_NDK_HOME:-$(ANDROID_HOME)/ndk/$$(sed -n 's/^ndk=//p' ../../../../native-modernization.properties)}"; \
+	cpu="$${ANDROID_CPUFEATURES_DIR:-$$ndk/sources/android/cpufeatures}"; \
+	if [ ! -f "$$cpu/cpu-features.c" ]; then cpu="$(ANDROID_HOME)/ndk/28.2.13676358/sources/android/cpufeatures"; fi; \
+	if [ ! -f "$$cpu/cpu-features.c" ]; then echo "Install NDK 28.2.13676358 for SDL cpu-features or set ANDROID_CPUFEATURES_DIR" >&2; exit 1; fi; \
+	env -u AR -u STRIP -u CC -u CXX -u LD -u RANLIB -u NM -u OBJCOPY -u CFLAGS -u CXXFLAGS -u LDFLAGS ANDROID_NDK_HOME="$$ndk" ANDROID_CPUFEATURES_DIR="$$cpu" bash ../../../../scripts/build-native-engine.sh "$(BUILD_HOST)" "$(BUILD_GUEST)"
 	
 createdirs:
 	$(CREATE_OBJDIR)
@@ -283,6 +294,7 @@ install:
 	$(COPY_ASSETS_SPARC)
 
 limbo:
+	@echo "Legacy QEMU $(USE_QEMU_VERSION) build only; not the upgraded emulator. Use make modern-check for the pinned modern build."
 	make ndk
 	make config-deps
 	make deps

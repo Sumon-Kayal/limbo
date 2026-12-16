@@ -1,0 +1,32 @@
+diff --git a/block/meson.build b/block/meson.build
+--- a/block/meson.build
++++ b/block/meson.build
+@@ -72,3 +72,6 @@
+-if get_option('vvfat').allowed()
+-  block_ss.add(files('vvfat.c'))
+-endif
++if get_option('vvfat').allowed()
++  block_ss.add(files('vvfat.c'))
++  if cc.get_define('__ANDROID__') != ''
++    block_ss.add(files('limbo-saf.c'))
++  endif
++endif
+diff --git a/block/vvfat.c b/block/vvfat.c
+--- a/block/vvfat.c
++++ b/block/vvfat.c
+@@ -41,1 +41,14 @@
+-#include "qemu/error-report.h"
++#include "qemu/error-report.h"
++#ifdef __ANDROID__
++#include "limbo-saf.h"
++#define DIR LimboSafDir
++#define opendir(path) limbo_saf_opendir(path)
++#define readdir(dir) limbo_saf_readdir(dir)
++#define closedir(dir) limbo_saf_closedir(dir)
++#define stat(path, st) limbo_saf_stat(path, st)
++#define qemu_open_old(...) limbo_saf_open(__VA_ARGS__)
++#define g_mkdir(path, mode) limbo_saf_mkdir(path, mode)
++#define unlink(path) limbo_saf_unlink(path)
++#define rmdir(path) limbo_saf_rmdir(path)
++#define rename(from, to) limbo_saf_rename(from, to)
++#endif
